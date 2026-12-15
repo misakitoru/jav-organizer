@@ -899,6 +899,19 @@ class JavOrganizer:
             os.makedirs(os.path.dirname(dst_file), exist_ok=True)
 
             try:
+                # 先尝试打开检查是否被占用
+                try:
+                    with open(src_file, "rb") as test:
+                        pass
+                except PermissionError:
+                    self.log(f"  文件被占用：{os.path.basename(src_file)}")
+                    continue
+                except OSError as oe:
+                    if oe.winerror in (32, 33):  # ERROR_SHARING_VIOLATION / ERROR_LOCK_VIOLATION
+                        self.log(f"  文件被占用：{os.path.basename(src_file)}")
+                        continue
+                    raise
+
                 # 大文件分块复制
                 if fsize > 10 * 1024 * 1024:
                     self.log(f"  复制：{os.path.basename(src_file)} ({fsize // 1024 // 1024}MB)")
