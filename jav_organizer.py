@@ -10,7 +10,7 @@ import re
 import urllib.request
 
 # 当前版本（更新时改这里）
-VERSION = "1.0.4"
+VERSION = "1.0.5"
 UPDATE_URL = "https://raw.githubusercontent.com/misakitoru/jav-organizer/main/jav_organizer.py"
 VERSION_URL = "https://raw.githubusercontent.com/misakitoru/jav-organizer/main/version.txt"
 
@@ -193,22 +193,40 @@ class JavOrganizer:
         self.log("开始下载更新...")
         def do_download():
             try:
+                self.root.after(0, lambda: self.log("连接下载地址..."))
                 req = urllib.request.Request(UPDATE_URL, headers={"User-Agent": "JavOrganizer"})
-                with urllib.request.urlopen(req, timeout=20) as resp:
+                with urllib.request.urlopen(req, timeout=30) as resp:
                     new_code = resp.read()
-                self.root.after(0, lambda: self.log(f"下载完成，大小 {len(new_code)} 字节"))
+                if len(new_code) < 1000:
+                    raise Exception(f"下载内容异常，仅 {len(new_code)} 字节")
+                self.root.after(0, lambda: self.log(f"下载完成，{len(new_code)} 字节"))
+
                 current = os.path.abspath(sys.argv[0])
+                if not current.endswith(".py"):
+                    # 处理某些启动方式下路径不对的情况
+                    current = os.path.join(os.getcwd(), "jav_organizer.py")
+                self.root.after(0, lambda: self.log(f"目标文件：{current}"))
+
                 backup = current + ".bak"
                 if os.path.exists(current):
                     shutil.copy2(current, backup)
-                    self.root.after(0, lambda: self.log(f"已备份：{backup}"))
-                with open(current, "wb") as f:
+                    self.root.after(0, lambda: self.log("已备份旧文件"))
+
+                # 先写临时文件再替换，避免写一半失败
+                tmp = current + ".tmp"
+                with open(tmp, "wb") as f:
                     f.write(new_code)
-                self.root.after(0, lambda: self.log("文件已替换，即将重启"))
-                self.root.after(0, lambda: messagebox.showinfo("更新完成", "程序将重启以应用更新"))
-                os.execl(sys.executable, sys.executable, current)
+                os.replace(tmp, current)
+                self.root.after(0, lambda: self.log("文件替换成功"))
+
+                def restart():
+                    messagebox.showinfo("更新完成", "即将重启程序")
+                    python = sys.executable
+                    os.execl(python, python, current)
+                self.root.after(0, restart)
             except Exception as e:
-                self.root.after(0, lambda: (self.log(f"更新失败：{e}"), messagebox.showerror("更新失败", str(e))))
+                err = f"{type(e).__name__}: {e}"
+                self.root.after(0, lambda: (self.log(f"更新失败：{err}"), messagebox.showerror("更新失败", err)))
         threading.Thread(target=do_download, daemon=True).start()
 
     def center_window(self, win):
