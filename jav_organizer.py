@@ -226,34 +226,38 @@ class JavOrganizer:
         def do_download():
             try:
                 self.root.after(0, lambda: self.log("连接下载地址..."))
-                req = urllib.request.Request(UPDATE_URL, headers={"User-Agent": "JavOrganizer"})
+                req = urllib.request.Request(UPDATE_URL, headers={"User-Agent": "Mozilla/5.0"})
                 with urllib.request.urlopen(req, timeout=30) as resp:
                     new_code = resp.read()
                 if len(new_code) < 1000:
                     raise Exception(f"下载内容异常，仅 {len(new_code)} 字节")
                 self.root.after(0, lambda: self.log(f"下载完成，{len(new_code)} 字节"))
 
+                # 确定目标路径
                 current = os.path.abspath(sys.argv[0])
-                if not current.endswith(".py"):
-                    # 处理某些启动方式下路径不对的情况
+                if not current.endswith(".py") or not os.path.exists(current):
                     current = os.path.join(os.getcwd(), "jav_organizer.py")
                 self.root.after(0, lambda: self.log(f"目标文件：{current}"))
 
+                # 备份
                 backup = current + ".bak"
                 if os.path.exists(current):
-                    shutil.copy2(current, backup)
-                    self.root.after(0, lambda: self.log("已备份旧文件"))
+                    try:
+                        shutil.copy2(current, backup)
+                        self.root.after(0, lambda: self.log("已备份旧文件"))
+                    except Exception as be:
+                        self.root.after(0, lambda: self.log(f"备份失败（继续）：{be}"))
 
-                # 先写临时文件再替换，避免写一半失败
+                # 写入临时文件再替换
                 tmp = current + ".tmp"
                 with open(tmp, "wb") as f:
                     f.write(new_code)
                 os.replace(tmp, current)
                 self.root.after(0, lambda: self.log("文件替换成功"))
 
-                # 同时更新 version.txt
+                # 更新 version.txt
                 try:
-                    ver_req = urllib.request.Request(VERSION_URL, headers={"User-Agent": "JavOrganizer"})
+                    ver_req = urllib.request.Request(VERSION_URL, headers={"User-Agent": "Mozilla/5.0"})
                     with urllib.request.urlopen(ver_req, timeout=15) as vresp:
                         new_ver = vresp.read().decode("utf-8").strip()
                     if new_ver:
@@ -263,17 +267,21 @@ class JavOrganizer:
                             vf.write(new_ver + "\n")
                         self.root.after(0, lambda: self.log(f"version.txt 已更新为 {new_ver}"))
                 except Exception as ve:
-                    ve_str = str(ve)
-                    self.root.after(0, lambda ve_str=ve_str: self.log(f"更新 version.txt 失败：{ve_str}"))
+                    self.root.after(0, lambda: self.log(f"更新 version.txt 失败：{ve}"))
 
                 def restart():
-                    messagebox.showinfo("更新完成", "即将重启程序")
+                    messagebox.showinfo("更新完成", "文件已更新，即将重启")
                     python = sys.executable
                     os.execl(python, python, current)
                 self.root.after(0, restart)
             except Exception as e:
                 err = f"{type(e).__name__}: {e}"
-                self.root.after(0, lambda: (self.log(f"更新失败：{err}"), messagebox.showerror("更新失败", err)))
+                self.root.after(0, lambda: self.log(f"更新失败：{err}"))
+                # 提供手动更新提示
+                def show_manual():
+                    msg = f"自动更新失败：{err}\n\n可手动更新：\n1. 打开 https://github.com/misakitoru/jav-organizer\n2. 下载 jav_organizer.py 覆盖本地文件\n3. 重启程序"
+                    messagebox.showerror("更新失败", msg)
+                self.root.after(0, show_manual)
         threading.Thread(target=do_download, daemon=True).start()
 
     def center_window(self, win):
