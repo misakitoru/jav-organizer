@@ -860,6 +860,36 @@ class JavOrganizer:
         self.log("JavTurbo 操作连续失败 3 次，跳过本轮")
         return False
 
+    def ask_conflict(self, filename):
+        """弹窗询问同名文件处理方式，返回 overwrite/skip/rename"""
+        result = ["skip"]
+        def on_overwrite():
+            result[0] = "overwrite"
+            win.destroy()
+        def on_skip():
+            result[0] = "skip"
+            win.destroy()
+        def on_rename():
+            result[0] = "rename"
+            win.destroy()
+
+        win = tk.Toplevel(self.root)
+        win.title("文件冲突")
+        win.geometry("380x160")
+        win.transient(self.root)
+        win.grab_set()
+        self.center_window(win)
+
+        tk.Label(win, text=f"目标已存在：\n{filename}", wraplength=350, justify="left").pack(pady=10)
+        btn_frame = tk.Frame(win)
+        btn_frame.pack(pady=8)
+        tk.Button(btn_frame, text="覆盖", width=8, command=on_overwrite).pack(side="left", padx=6)
+        tk.Button(btn_frame, text="跳过", width=8, command=on_skip).pack(side="left", padx=6)
+        tk.Button(btn_frame, text="重命名", width=8, command=on_rename).pack(side="left", padx=6)
+
+        self.root.wait_window(win)
+        return result[0]
+
     def move_with_progress(self, src, dst):
         """跨盘移动时在日志显示进度（同盘直接移动）"""
         src_drive = os.path.splitdrive(src)[0].upper()
@@ -897,6 +927,21 @@ class JavOrganizer:
             rel = os.path.relpath(src_file, src)
             dst_file = os.path.join(dst, rel)
             os.makedirs(os.path.dirname(dst_file), exist_ok=True)
+
+            # 同名文件冲突处理
+            if os.path.exists(dst_file):
+                action = self.ask_conflict(os.path.basename(dst_file))
+                if action == "skip":
+                    self.log(f"  跳过：{os.path.basename(src_file)}")
+                    continue
+                elif action == "rename":
+                    base, ext = os.path.splitext(dst_file)
+                    i = 1
+                    while os.path.exists(f"{base}_{i}{ext}"):
+                        i += 1
+                    dst_file = f"{base}_{i}{ext}"
+                    self.log(f"  重命名为：{os.path.basename(dst_file)}")
+                # overwrite 则直接覆盖
 
             try:
                 # 先尝试打开检查是否被占用
