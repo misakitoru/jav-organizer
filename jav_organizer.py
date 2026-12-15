@@ -877,12 +877,19 @@ class JavOrganizer:
         # 收集所有文件
         all_files = []
         total = 0
-        for root, dirs, files in os.walk(src):
-            for f in files:
-                fp = os.path.join(root, f)
-                sz = os.path.getsize(fp)
-                all_files.append((fp, sz))
-                total += sz
+        try:
+            for root, dirs, files in os.walk(src):
+                for f in files:
+                    fp = os.path.join(root, f)
+                    try:
+                        sz = os.path.getsize(fp)
+                        all_files.append((fp, sz))
+                        total += sz
+                    except PermissionError:
+                        self.log(f"  无权限读取：{f}")
+        except PermissionError as e:
+            self.log(f"  无法访问源目录：{e}")
+            raise
 
         copied = 0
         os.makedirs(dst, exist_ok=True)
@@ -891,32 +898,43 @@ class JavOrganizer:
             dst_file = os.path.join(dst, rel)
             os.makedirs(os.path.dirname(dst_file), exist_ok=True)
 
-            # 大文件分块复制，实时更新进度
-            if fsize > 10 * 1024 * 1024:  # >10MB 分块
-                self.log(f"  复制：{os.path.basename(src_file)} ({fsize // 1024 // 1024}MB)")
-                with open(src_file, "rb") as sf, open(dst_file, "wb") as df:
-                    chunk = 4 * 1024 * 1024  # 4MB
-                    while True:
-                        data = sf.read(chunk)
-                        if not data:
-                            break
-                        df.write(data)
-                        copied += len(data)
-                        pct = int(copied * 100 / total) if total else 100
-                        # 每 5% 更新一次
-                        if pct % 5 == 0:
-                            self.log(f"    进度：{pct}%")
-                # 复制修改时间
-                shutil.copystat(src_file, dst_file)
-            else:
-                shutil.copy2(src_file, dst_file)
-                copied += fsize
-                pct = int(copied * 100 / total) if total else 100
-                self.log(f"  复制：{os.path.basename(src_file)} → {pct}%")
+            try:
+                # 大文件分块复制
+                if fsize > 10 * 1024 * 1024:
+                    self.log(f"  复制：{os.path.basename(src_file)} ({fsize // 1024 // 1024}MB)")
+                    with open(src_file, "rb") as sf, open(dst_file, "wb") as df:
+                        chunk = 4 * 1024 * 1024
+                        while True:
+                            data = sf.read(chunk)
+                            if not data:
+                                break
+                            df.write(data)
+                            copied += len(data)
+                            pct = int(copied * 100 / total) if total else 100
+                            if pct % 5 == 0:
+                                self.log(f"    进度：{pct}%")
+                    shutil.copystat(src_file, dst_file)
+                else:
+                    shutil.copy2(src_file, dst_file)
+                    copied += fsize
+                    pct = int(copied * 100 / total) if total else 100
+                    self.log(f"  复制：{os.path.basename(src_file)} → {pct}%")
+            except PermissionError as e:
+                self.log(f"  无权限复制：{os.path.basename(src_file)} - {e}")
+                continue
+            except Exception as e:
+                self.log(f"  复制失败：{os.path.basename(src_file)} - {e}")
+                continue
 
         self.log(f"  删除源文件...")
-        shutil.rmtree(src)
-        self.log(f"跨盘移动完成：{name}")
+        try:
+            shutil.rmtree(src)
+            self.log(f"跨盘移动完成：{name}")
+        except PermissionError as e:
+            self.log(f"  源文件删除失败（权限）：{e}")
+            self.log(f"  文件已复制到目标，请手动删除源：{src}")
+        except Exception as e:
+            self.log(f"  源文件删除失败：{e}")
 
     def classify_from_b(self):
         path_b = self.path_b.get()
