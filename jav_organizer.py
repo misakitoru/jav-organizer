@@ -47,7 +47,6 @@ class JavOrganizer:
         self.build_ui()
         self.log(f"软件已启动 v{VERSION}")
         self.root.protocol("WM_DELETE_WINDOW", self.on_close)
-        self.root.after(500, self.check_update)
         self.root.after(800, self.startup_countdown)
 
     def build_ui(self):
@@ -146,6 +145,7 @@ class JavOrganizer:
         opt.pack(fill="x", padx=10)
         self.auto_start_var = tk.BooleanVar(value=self.config.get("auto_start", False))
         tk.Checkbutton(opt, text="开机自动启动", variable=self.auto_start_var, command=self.save_config).pack(side="left")
+        tk.Button(opt, text="检查更新", command=self.check_update).pack(side="right", padx=10)
 
         # 日志
         log_frame = tk.Frame(paned)
@@ -165,7 +165,8 @@ class JavOrganizer:
         self.refresh_map_tree()
 
     def check_update(self):
-        """启动时检查 GitHub 是否有新版本"""
+        """手动检查更新"""
+        self.log("正在检查更新...")
         def do_check():
             try:
                 req = urllib.request.Request(VERSION_URL, headers={"User-Agent": "JavOrganizer"})
@@ -173,8 +174,10 @@ class JavOrganizer:
                     remote_ver = resp.read().decode().strip()
                 if remote_ver and remote_ver != VERSION:
                     self.root.after(0, lambda: self.prompt_update(remote_ver))
-            except Exception:
-                pass  # 网络失败静默忽略
+                else:
+                    self.root.after(0, lambda: (self.log("已是最新版本"), messagebox.showinfo("检查更新", f"当前已是最新版本 {VERSION}")))
+            except Exception as e:
+                self.root.after(0, lambda: (self.log(f"检查失败：{e}"), messagebox.showerror("检查更新", f"无法连接服务器\n{e}")))
         threading.Thread(target=do_check, daemon=True).start()
 
     def prompt_update(self, new_ver):
