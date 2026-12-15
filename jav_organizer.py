@@ -937,9 +937,9 @@ class JavOrganizer:
                 elif action == "rename":
                     base, ext = os.path.splitext(dst_file)
                     i = 1
-                    while os.path.exists(f"{base}_{i}{ext}"):
+                    while os.path.exists(f"{base}-cd{i}{ext}"):
                         i += 1
-                    dst_file = f"{base}_{i}{ext}"
+                    dst_file = f"{base}-cd{i}{ext}"
                     self.log(f"  重命名为：{os.path.basename(dst_file)}")
                 # overwrite 则直接覆盖
 
