@@ -6,6 +6,7 @@ import json
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk, scrolledtext
 import sys
+import re
 import unicodedata
 import urllib.request
 import subprocess
