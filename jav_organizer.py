@@ -106,6 +106,9 @@ class JavOrganizer:
         tk.Entry(search_frame, textvariable=self.search_var, width=28).pack(side="left", padx=4)
         tk.Button(search_frame, text="清除", command=lambda: self.search_var.set("")).pack(side="left", padx=2)
         tk.Button(search_frame, text="查重", command=self.check_duplicates).pack(side="left", padx=4)
+        tk.Button(search_frame, text="导入子目录", command=self.import_subdirs).pack(side="left", padx=2)
+        tk.Button(search_frame, text="导出映射", command=self.export_map).pack(side="left", padx=2)
+        tk.Button(search_frame, text="导入映射", command=self.import_map).pack(side="left", padx=2)
 
         cols = ("from", "to")
         tree_frame = tk.Frame(map_frame)
@@ -143,16 +146,16 @@ class JavOrganizer:
 
         map_btn = tk.Frame(self.root)
         map_btn.pack(fill="x", pady=2)
+        # 居中容器
+        center_frame = tk.Frame(map_btn)
+        center_frame.pack(anchor="center")
         for text, cmd in [
             ("添加映射", self.add_map),
             ("编辑选中", self.edit_map),
             ("删除选中", self.delete_map),
             ("重新分类", self.reclassify_c),
-            ("导入子目录", self.import_subdirs),
-            ("导出映射", self.export_map),
-            ("导入映射", self.import_map),
         ]:
-            tk.Button(map_btn, text=text, command=cmd).pack(side="left", padx=3)
+            tk.Button(center_frame, text=text, command=cmd).pack(side="left", padx=3)
 
         # 控制
         ctrl = tk.Frame(self.root)
