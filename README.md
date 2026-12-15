@@ -1,4 +1,4 @@
-# JavTurbo 自动化整理器
+# JAV自动化整理器
 
 ## 功能
 - 监控 A 文件夹，自动触发 JavTurbo 刮削到 B
