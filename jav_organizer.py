@@ -237,6 +237,20 @@ class JavOrganizer:
                 os.replace(tmp, current)
                 self.root.after(0, lambda: self.log("文件替换成功"))
 
+                # 同时更新 version.txt
+                try:
+                    ver_req = urllib.request.Request(VERSION_URL, headers={"User-Agent": "JavOrganizer"})
+                    with urllib.request.urlopen(ver_req, timeout=15) as vresp:
+                        new_ver = vresp.read().decode("utf-8").strip()
+                    if new_ver:
+                        base = os.path.dirname(current)
+                        ver_path = os.path.join(base, "version.txt")
+                        with open(ver_path, "w", encoding="utf-8") as vf:
+                            vf.write(new_ver + "\n")
+                        self.root.after(0, lambda: self.log(f"version.txt 已更新为 {new_ver}"))
+                except Exception as ve:
+                    self.root.after(0, lambda: self.log(f"更新 version.txt 失败：{ve}"))
+
                 def restart():
                     messagebox.showinfo("更新完成", "即将重启程序")
                     python = sys.executable
