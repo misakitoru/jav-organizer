@@ -48,6 +48,7 @@ class JavOrganizer:
         self.root = root
         self.root.title("JavTurbo 自动化整理器")
         self.root.geometry("980x760")
+        self.root.minsize(800, 600)
         self.studio_map = {}
         self.is_running = False
         self.monitor_thread = None
@@ -136,19 +137,22 @@ class JavOrganizer:
         self.map_menu.add_command(label="新建", command=self.add_map)
         self.map_menu.add_command(label="编辑", command=self.edit_map)
         self.map_menu.add_command(label="删除", command=self.delete_map)
+        self.map_menu.add_separator()
+        self.map_menu.add_command(label="重新分类 C", command=self.reclassify_c)
 
         map_btn = tk.Frame(self.root)
-        map_btn.pack(pady=2)
+        map_btn.pack(fill="x", pady=2)
         tk.Button(map_btn, text="添加映射", command=self.add_map).pack(side="left", padx=3)
         tk.Button(map_btn, text="编辑选中", command=self.edit_map).pack(side="left", padx=3)
         tk.Button(map_btn, text="删除选中", command=self.delete_map).pack(side="left", padx=3)
+        tk.Button(map_btn, text="重新分类", command=self.reclassify_c).pack(side="left", padx=3)
         tk.Button(map_btn, text="导入子目录", command=self.import_subdirs).pack(side="left", padx=3)
         tk.Button(map_btn, text="导出映射", command=self.export_map).pack(side="left", padx=3)
         tk.Button(map_btn, text="导入映射", command=self.import_map).pack(side="left", padx=3)
 
         # 控制
         ctrl = tk.Frame(self.root)
-        ctrl.pack(pady=6)
+        ctrl.pack(fill="x", pady=6)
         self.start_btn = tk.Button(ctrl, text="开始监控", bg="#4CAF50", fg="white", command=self.start_monitor)
         self.start_btn.pack(side="left", padx=6)
         self.stop_btn = tk.Button(ctrl, text="停止监控", bg="#f44336", fg="white", command=self.stop_monitor, state="disabled")
@@ -842,6 +846,52 @@ class JavOrganizer:
             except Exception as e:
                 self.log(f"分类失败 {name}：{e}")
         return count
+
+    def reclassify_c(self):
+        """根据当前映射，重新分类 C 文件夹中已有的番号"""
+        path_c = self.path_c.get()
+        if not path_c or not os.path.isdir(path_c):
+            messagebox.showwarning("提示", "请先配置 C 路径")
+            return
+        if not messagebox.askyesno("重新分类", "将扫描 C 文件夹，根据当前映射重新移动番号文件夹。\n\n确定继续？"):
+            return
+        self.log("开始重新分类 C 文件夹...")
+        moved = 0
+        skipped = 0
+        for studio_dir in os.listdir(path_c):
+            studio_full = os.path.join(path_c, studio_dir)
+            if not os.path.isdir(studio_full):
+                continue
+            for code_dir in os.listdir(studio_full):
+                code_full = os.path.join(studio_full, code_dir)
+                if not os.path.isdir(code_full):
+                    continue
+                if not re.search(r"[A-Za-z]+-?\d+", code_dir):
+                    continue
+                new_studio, mapped = self.get_studio_from_nfo(code_full)
+                if new_studio is None:
+                    continue
+                if mapped:
+                    dest_dir = os.path.join(new_studio, code_dir)
+                else:
+                    dest_dir = os.path.join(path_c, new_studio, code_dir)
+                # 已在正确位置则跳过
+                if os.path.normpath(code_full) == os.path.normpath(dest_dir):
+                    skipped += 1
+                    continue
+                if os.path.exists(dest_dir):
+                    self.log(f"跳过（目标已存在）：{code_dir}")
+                    skipped += 1
+                    continue
+                try:
+                    os.makedirs(os.path.dirname(dest_dir), exist_ok=True)
+                    shutil.move(code_full, dest_dir)
+                    self.log(f"重新分类：{code_dir} → {new_studio}")
+                    moved += 1
+                except Exception as e:
+                    self.log(f"重新分类失败 {code_dir}：{e}")
+        self.log(f"重新分类完成：移动 {moved} 个，跳过 {skipped} 个")
+        messagebox.showinfo("完成", f"重新分类完成\n移动：{moved}\n跳过：{skipped}")
 
     def start_monitor(self):
         if not all([self.path_a.get(), self.path_b.get(), self.path_c.get()]):
