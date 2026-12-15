@@ -1105,6 +1105,23 @@ class JavOrganizer:
         self.close_javturbo()
         self.log("监控已停止")
 
+    def cleanup_empty_c(self):
+        """清理 C 路径下的空文件夹"""
+        path_c = self.path_c.get()
+        if not path_c or not os.path.isdir(path_c):
+            return 0
+        deleted = 0
+        for root, dirs, files in os.walk(path_c, topdown=False):
+            for d in dirs:
+                full = os.path.join(root, d)
+                try:
+                    if not os.listdir(full):
+                        os.rmdir(full)
+                        deleted += 1
+                except:
+                    pass
+        return deleted
+
     def monitor_loop(self):
         path_a = self.path_a.get()
         while self.is_running:
@@ -1131,11 +1148,12 @@ class JavOrganizer:
                         self.log("本轮刮削完成")
                 classified = self.classify_from_b()
                 self.processed_count += classified
-                # 心跳
+                # 心跳 + 清理 C 空文件夹
                 if time.time() - self.last_heartbeat > 600:
                     a_status = "有视频" if self.has_video_in_a(path_a) else "空闲"
                     b_count = len([n for n in os.listdir(self.path_b.get()) if os.path.isdir(os.path.join(self.path_b.get(), n))]) if os.path.isdir(self.path_b.get()) else 0
-                    self.log(f"心跳：监控正常，A {a_status} / B 待分类 {b_count} 个 / 本轮已处理 {self.processed_count}")
+                    empty_c = self.cleanup_empty_c()
+                    self.log(f"心跳：监控正常，A {a_status} / B 待分类 {b_count} 个 / 本轮已处理 {self.processed_count} / C 清理空文件夹 {empty_c}")
                     self.last_heartbeat = time.time()
                 time.sleep(5)
             except Exception as e:
