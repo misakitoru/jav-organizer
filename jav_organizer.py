@@ -751,7 +751,7 @@ class JavOrganizer:
             for f in files:
                 full = os.path.join(root, f)
                 try:
-                    if f.lower().endswith(".url") or f.lower().endswith(".html"):
+                    if f.lower().endswith((".url", ".html", ".txt")):
                         os.remove(full)
                         deleted += 1
                     elif f.lower().endswith((".mp4", ".mkv", ".avi", ".wmv", ".mov", ".flv")):
