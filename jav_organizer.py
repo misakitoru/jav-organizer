@@ -10,7 +10,7 @@ import re
 import urllib.request
 
 # 当前版本（更新时改这里）
-VERSION = "1.0.0"
+VERSION = "1.0.1"
 UPDATE_URL = "https://raw.githubusercontent.com/misakitoru/jav-organizer/main/jav_organizer.py"
 VERSION_URL = "https://raw.githubusercontent.com/misakitoru/jav-organizer/main/version.txt"
 
