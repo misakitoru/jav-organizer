@@ -696,9 +696,14 @@ class JavOrganizer:
                 try:
                     with open(os.path.join(folder, f), "r", encoding="utf-8", errors="ignore") as fh:
                         content = fh.read()
-                    m = re.search(r"<studio>(.*?)</studio>", content, re.I | re.S)
-                    if m:
-                        studio = m.group(1).strip()
+                    studios = re.findall(r"<studio>(.*?)</studio>", content, re.I | re.S)
+                    studio = None
+                    for s in studios:
+                        s = s.strip()
+                        if s and not s.upper().startswith("AV OPEN"):
+                            studio = s
+                            break
+                    if studio:
                         self.log(f"NFO studio: [{studio}]")
                         # 按 / \ 拆分，逐段匹配映射
                         parts = re.split(r"[/\\]", studio)
