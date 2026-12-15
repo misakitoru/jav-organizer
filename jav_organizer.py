@@ -652,14 +652,6 @@ class JavOrganizer:
                 e_str = str(e)
                 self.root.after(0, lambda e_str=e_str: (self.log(f"更新失败：{e_str}"), messagebox.showerror("更新失败", e_str)))
         threading.Thread(target=do_update, daemon=True).start()
-        try:
-            path = filedialog.askopenfilename(title="选择 JavTurbo.exe", filetypes=[("Executable", "*.exe")])
-            if path:
-                path = os.path.normpath(path)
-                self.javturbo_path.set(path)
-                self.save_config()
-        except Exception as e:
-            self.log(f"选择失败：{e}")
 
     def log(self, msg):
         line = f"[{time.strftime('%H:%M:%S')}] {msg}\n"
