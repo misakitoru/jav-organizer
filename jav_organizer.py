@@ -698,22 +698,29 @@ class JavOrganizer:
                     m = re.search(r"<studio>(.*?)</studio>", content, re.I | re.S)
                     if m:
                         studio = m.group(1).strip()
+                        self.log(f"NFO studio: [{studio}]")
                         # 按 / \ 拆分，逐段匹配映射
                         parts = re.split(r"[/\\]", studio)
                         for part in parts:
                             part = part.strip()
                             if not part:
                                 continue
-                            # 精确匹配
-                            if part in self.studio_map:
-                                return self.studio_map[part], True
-                            # 组合键匹配 <A><B>
+                            part_lower = part.lower()
+                            # 精确匹配（忽略大小写）
+                            for key, path in self.studio_map.items():
+                                if key.lower() == part_lower:
+                                    self.log(f"精确匹配: {part} → {path}")
+                                    return path, True
+                            # 组合键匹配 <A><B>（忽略大小写）
                             for key, path in self.studio_map.items():
                                 tags = re.findall(r"<([^>]+)>", key)
-                                if part in tags:
+                                tags_lower = [t.lower() for t in tags]
+                                if part_lower in tags_lower:
+                                    self.log(f"标签匹配: {part} → {path}")
                                     return path, True
                         # 未命中映射：取第一段，替换非法字符
                         safe = re.sub(r'[<>:"/\\|?*]', "_", parts[0].strip()) if parts else "未知"
+                        self.log(f"未匹配，使用: {safe}")
                         return safe or "未知", False
                 except Exception as e:
                     self.log(f"读取 NFO 失败 {folder}：{e}")
