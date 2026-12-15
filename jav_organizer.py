@@ -10,7 +10,7 @@ import re
 import urllib.request
 
 # 当前版本（更新时改这里）
-VERSION = "1.0.2"
+VERSION = "1.0.3"
 UPDATE_URL = "https://raw.githubusercontent.com/misakitoru/jav-organizer/main/jav_organizer.py"
 VERSION_URL = "https://raw.githubusercontent.com/misakitoru/jav-organizer/main/version.txt"
 
@@ -166,12 +166,14 @@ class JavOrganizer:
 
     def check_update(self):
         """手动检查更新"""
-        self.log("正在检查更新...")
+        self.log("开始检查更新...")
         def do_check():
             try:
+                self.root.after(0, lambda: self.log("正在连接服务器..."))
                 req = urllib.request.Request(VERSION_URL, headers={"User-Agent": "JavOrganizer"})
-                with urllib.request.urlopen(req, timeout=5) as resp:
+                with urllib.request.urlopen(req, timeout=8) as resp:
                     remote_ver = resp.read().decode().strip()
+                self.root.after(0, lambda: self.log(f"远程版本：{remote_ver}，本地版本：{VERSION}"))
                 if remote_ver and remote_ver != VERSION:
                     self.root.after(0, lambda: self.prompt_update(remote_ver))
                 else:
@@ -181,29 +183,33 @@ class JavOrganizer:
         threading.Thread(target=do_check, daemon=True).start()
 
     def prompt_update(self, new_ver):
+        self.log(f"发现新版本 {new_ver}")
         if messagebox.askyesno("发现新版本", f"当前版本 {VERSION}\n最新版本 {new_ver}\n\n是否立即更新？"):
             self.do_update()
+        else:
+            self.log("用户取消更新")
 
     def do_update(self):
-        try:
-            self.log("正在下载更新...")
-            req = urllib.request.Request(UPDATE_URL, headers={"User-Agent": "JavOrganizer"})
-            with urllib.request.urlopen(req, timeout=15) as resp:
-                new_code = resp.read()
-            # 备份当前文件
-            current = os.path.abspath(sys.argv[0])
-            backup = current + ".bak"
-            if os.path.exists(current):
-                shutil.copy2(current, backup)
-            with open(current, "wb") as f:
-                f.write(new_code)
-            self.log("更新完成，即将重启")
-            messagebox.showinfo("更新完成", "程序将重启以应用更新")
-            # 重启
-            os.execl(sys.executable, sys.executable, current)
-        except Exception as e:
-            self.log(f"更新失败：{e}")
-            messagebox.showerror("更新失败", str(e))
+        self.log("开始下载更新...")
+        def do_download():
+            try:
+                req = urllib.request.Request(UPDATE_URL, headers={"User-Agent": "JavOrganizer"})
+                with urllib.request.urlopen(req, timeout=20) as resp:
+                    new_code = resp.read()
+                self.root.after(0, lambda: self.log(f"下载完成，大小 {len(new_code)} 字节"))
+                current = os.path.abspath(sys.argv[0])
+                backup = current + ".bak"
+                if os.path.exists(current):
+                    shutil.copy2(current, backup)
+                    self.root.after(0, lambda: self.log(f"已备份：{backup}"))
+                with open(current, "wb") as f:
+                    f.write(new_code)
+                self.root.after(0, lambda: self.log("文件已替换，即将重启"))
+                self.root.after(0, lambda: messagebox.showinfo("更新完成", "程序将重启以应用更新"))
+                os.execl(sys.executable, sys.executable, current)
+            except Exception as e:
+                self.root.after(0, lambda: (self.log(f"更新失败：{e}"), messagebox.showerror("更新失败", str(e))))
+        threading.Thread(target=do_download, daemon=True).start()
 
     def center_window(self, win):
         win.update_idletasks()
