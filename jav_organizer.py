@@ -819,19 +819,34 @@ class JavOrganizer:
         for attempt in range(1, 4):
             self.log(f"尝试操作 JavTurbo（第 {attempt}/3 次）")
             try:
+                app = None
                 try:
-                    app = App(backend="uia").connect(title="JavTurbo", timeout=2)
-                except:
-                    self.log("正在启动 JavTurbo...")
+                    app = App(backend="uia").connect(title="JavTurbo", timeout=3)
+                except Exception as ce:
+                    self.log(f"连接失败：{ce}，尝试启动")
                     os.startfile(exe)
                     self.javturbo_started_by_us = True
-                    time.sleep(4)
-                    app = App(backend="uia").connect(title="JavTurbo", timeout=8)
+                    time.sleep(5)
+                    try:
+                        app = App(backend="uia").connect(title="JavTurbo", timeout=10)
+                    except Exception as ce2:
+                        # 尝试列出所有窗口辅助排查
+                        try:
+                            from pywinauto import Desktop
+                            wins = Desktop(backend="uia").windows()
+                            titles = [w.window_text() for w in wins if w.window_text()]
+                            self.log(f"当前窗口：{titles[:10]}")
+                        except:
+                            pass
+                        self.log(f"启动后仍无法连接：{ce2}")
+                        time.sleep(2)
+                        continue
 
                 window = app.window(title="JavTurbo")
                 window.set_focus()
                 if not self.wait_window_ready(window):
-                    self.log("窗口未就绪，重试")
+                    self.log("窗口未就绪（未找到扫描按钮），重试")
+                    time.sleep(2)
                     continue
                 window.child_window(title="扫描", control_type="Button").click()
                 self.log("已点击「扫描」")
@@ -840,7 +855,7 @@ class JavOrganizer:
                 self.log("已点击「刮削」")
                 return True
             except Exception as e:
-                self.log(f"操作失败：{e}")
+                self.log(f"操作失败：{type(e).__name__}: {e}")
                 time.sleep(2)
         self.log("JavTurbo 操作连续失败 3 次，跳过本轮")
         return False
