@@ -697,15 +697,15 @@ class JavOrganizer:
         except Exception:
             pass
 
-    def update_last_log(self, msg):
-        """更新最后一行日志（用于进度刷新）"""
+    def update_progress_line(self, prefix, pct):
+        """更新进度行，只刷新百分比"""
         try:
             last_line = self.log_area.index("end-2c linestart")
             self.log_area.delete(last_line, "end-1c")
-            self.log_area.insert(last_line, f"[{time.strftime('%H:%M:%S')}] {msg}\n")
+            self.log_area.insert(last_line, f"{prefix}{pct}%\n")
             self.log_area.see(tk.END)
         except:
-            self.log(msg)
+            pass
 
     def get_studio_from_nfo(self, folder):
         """返回 (目标路径或厂商名, 是否已映射)"""
@@ -913,7 +913,9 @@ class JavOrganizer:
 
         # 跨盘：复制后删除
         dst_drive = os.path.splitdrive(dst)[0] or "目标盘"
-        self.log(f"{name} 移动到 {dst_drive} 中，0%")
+        prefix = f"[{time.strftime('%H:%M:%S')}] {name} 移动到 {dst_drive} 中，"
+        self.log_area.insert(tk.END, f"{prefix}0%\n")
+        self.log_area.see(tk.END)
 
         # 收集所有文件
         all_files = []
@@ -980,7 +982,7 @@ class JavOrganizer:
                         copied += len(data)
                         pct = int(copied * 100 / total) if total else 100
                         if pct > last_pct:
-                            self.update_last_log(f"{name} 移动到 {dst_drive} 中，{pct}%")
+                            self.update_progress_line(prefix, pct)
                             last_pct = pct
                 shutil.copystat(src_file, dst_file)
             except PermissionError as e:
@@ -990,9 +992,10 @@ class JavOrganizer:
                 self.log(f"  复制失败：{os.path.basename(src_file)} - {e}")
                 continue
 
-        self.update_last_log(f"{name} 移动到 {dst_drive} 中，完成")
+        self.update_progress_line(prefix, 100)
         try:
             shutil.rmtree(src)
+            self.log(f"{name} 移动完成")
         except PermissionError as e:
             self.log(f"  源文件删除失败（权限）：{e}")
         except Exception as e:
