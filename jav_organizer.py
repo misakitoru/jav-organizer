@@ -8,11 +8,24 @@ from tkinter import filedialog, messagebox, ttk, scrolledtext
 import sys
 import re
 import urllib.request
+import subprocess
 
-# 当前版本（更新时改这里）
-VERSION = "1.0.5"
+# 版本号从同目录 version.txt 读取
+def load_version():
+    try:
+        base = os.path.dirname(os.path.abspath(sys.argv[0]))
+        ver_file = os.path.join(base, "version.txt")
+        if os.path.exists(ver_file):
+            with open(ver_file, "r", encoding="utf-8") as f:
+                return f.read().strip() or "1.0.0"
+    except Exception:
+        pass
+    return "1.0.0"
+
+VERSION = load_version()
 UPDATE_URL = "https://raw.githubusercontent.com/misakitoru/jav-organizer/main/jav_organizer.py"
 VERSION_URL = "https://raw.githubusercontent.com/misakitoru/jav-organizer/main/version.txt"
+LOG_FILE = "log.txt"
 
 # pywinauto 延迟导入
 _Application = None
@@ -140,7 +153,7 @@ class JavOrganizer:
         self.start_btn.pack(side="left", padx=6)
         self.stop_btn = tk.Button(ctrl, text="停止监控", bg="#f44336", fg="white", command=self.stop_monitor, state="disabled")
         self.stop_btn.pack(side="left", padx=6)
-        tk.Button(ctrl, text="检查更新", command=self.check_update).pack(side="left", padx=6)
+        tk.Button(ctrl, text="测试连接", command=self.test_javturbo).pack(side="left", padx=6)
 
         opt = tk.Frame(self.root)
         opt.pack(fill="x", padx=10)
@@ -159,9 +172,10 @@ class JavOrganizer:
         status.pack(fill="x", side="bottom")
         self.count_label = tk.Label(status, text="共 0 条", anchor="w")
         self.count_label.pack(side="left", padx=10)
-        # 不在启动时导入 pywinauto，仅显示占位
         self.comp_label = tk.Label(status, text="组件：pywinauto -", anchor="e", fg="gray")
-        self.comp_label.pack(side="right", padx=10)
+        self.comp_label.pack(side="right", padx=6)
+        tk.Button(status, text="更新组件", command=self.update_pywinauto).pack(side="right", padx=4)
+        tk.Button(status, text="检查更新", command=self.check_update).pack(side="right", padx=4)
         self.refresh_map_tree()
 
     def check_update(self):
@@ -190,6 +204,10 @@ class JavOrganizer:
             self.log("用户取消更新")
 
     def do_update(self):
+        if self.is_running:
+            self.log("更新前先停止监控")
+            self.stop_monitor()
+            time.sleep(1)
         self.log("开始下载更新...")
         def do_download():
             try:
@@ -568,16 +586,85 @@ class JavOrganizer:
         except Exception as e:
             self.log(f"选择失败：{e}")
 
+    def test_javturbo(self):
+        """测试能否连接 JavTurbo 并找到按钮"""
+        self.log("开始测试 JavTurbo 连接...")
+        App = get_application()
+        if not App:
+            self.log("测试失败：未安装 pywinauto")
+            messagebox.showerror("测试失败", "未安装 pywinauto\n请点击右下角「更新组件」")
+            return
+        try:
+            app = App(backend="uia").connect(title="JavTurbo", timeout=5)
+            win = app.window(title="JavTurbo")
+            scan = win.child_window(title="扫描", control_type="Button").exists(timeout=2)
+            scrape = win.child_window(title="刮削", control_type="Button").exists(timeout=2)
+            if scan and scrape:
+                self.log("测试成功：已连接，找到「扫描」和「刮削」按钮")
+                messagebox.showinfo("测试成功", "已连接 JavTurbo\n找到「扫描」和「刮削」按钮")
+            else:
+                self.log(f"测试部分成功：连接成功，扫描={scan}，刮削={scrape}")
+                messagebox.showwarning("测试结果", f"已连接窗口\n扫描按钮：{'找到' if scan else '未找到'}\n刮削按钮：{'找到' if scrape else '未找到'}")
+        except Exception as e:
+            self.log(f"测试失败：{e}")
+            messagebox.showerror("测试失败", f"无法连接 JavTurbo\n请确认程序已打开\n\n{e}")
+
+    def update_pywinauto(self):
+        """升级 pywinauto 库"""
+        self.log("开始更新 pywinauto...")
+        def do_update():
+            try:
+                result = subprocess.run(
+                    [sys.executable, "-m", "pip", "install", "-U", "pywinauto"],
+                    capture_output=True, text=True, timeout=120
+                )
+                if result.returncode == 0:
+                    # 尝试读取版本
+                    ver = ""
+                    try:
+                        import importlib
+                        import pywinauto
+                        ver = getattr(pywinauto, "__version__", "")
+                    except Exception:
+                        pass
+                    msg = f"pywinauto 已更新{('到 ' + ver) if ver else ''}"
+                    self.root.after(0, lambda: (self.log(msg), messagebox.showinfo("更新完成", msg + "\n建议重启程序生效")))
+                else:
+                    err = (result.stderr or result.stdout or "未知错误")[-500:]
+                    self.root.after(0, lambda: (self.log(f"更新失败：{err}"), messagebox.showerror("更新失败", err)))
+            except Exception as e:
+                self.root.after(0, lambda: (self.log(f"更新失败：{e}"), messagebox.showerror("更新失败", str(e))))
+        threading.Thread(target=do_update, daemon=True).start()
+        try:
+            path = filedialog.askopenfilename(title="选择 JavTurbo.exe", filetypes=[("Executable", "*.exe")])
+            if path:
+                path = os.path.normpath(path)
+                self.javturbo_path.set(path)
+                self.save_config()
+        except Exception as e:
+            self.log(f"选择失败：{e}")
+
     def log(self, msg):
         line = f"[{time.strftime('%H:%M:%S')}] {msg}\n"
         self.log_area.insert(tk.END, line)
         self.log_area.see(tk.END)
-        # 保留更多日志
         try:
             lines = int(self.log_area.index("end-1c").split(".")[0])
             if lines > 3000:
                 self.log_area.delete("1.0", "500.0")
-        except:
+        except Exception:
+            pass
+        # 同时写入文件
+        try:
+            with open(LOG_FILE, "a", encoding="utf-8") as f:
+                f.write(f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] {msg}\n")
+            # 超过 5MB 时截断前半
+            if os.path.getsize(LOG_FILE) > 5 * 1024 * 1024:
+                with open(LOG_FILE, "r", encoding="utf-8", errors="ignore") as f:
+                    content = f.read()
+                with open(LOG_FILE, "w", encoding="utf-8") as f:
+                    f.write(content[len(content)//2:])
+        except Exception:
             pass
 
     def get_studio_from_nfo(self, folder):
@@ -725,8 +812,10 @@ class JavOrganizer:
                 continue
             studio, mapped = self.get_studio_from_nfo(full)
             if studio is None:
-                self.log(f"跳过（NFO 读取失败或无 studio）：{name}")
-                continue
+                # 无 studio 时放入 C/未知/
+                studio = "未知"
+                mapped = False
+                self.log(f"无 studio，归入未知：{name}")
             if mapped:
                 # 已映射：studio 是完整目标路径
                 dest_dir = os.path.join(studio, name)
