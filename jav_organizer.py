@@ -1,0 +1,742 @@
+import os
+import shutil
+import time
+import threading
+import json
+import tkinter as tk
+from tkinter import filedialog, messagebox, ttk, scrolledtext
+import sys
+import re
+
+# pywinauto 延迟导入
+_Application = None
+
+def get_application():
+    global _Application
+    if _Application is None:
+        try:
+            from pywinauto import Application
+            _Application = Application
+        except ImportError:
+            _Application = False
+    return _Application if _Application else None
+
+CONFIG_FILE = "config.json"
+STUDIO_MAP_FILE = "studio_map.json"
+
+class JavOrganizer:
+    def __init__(self, root):
+        self.root = root
+        self.root.title("JavTurbo 自动化整理器")
+        self.root.geometry("980x760")
+        self.studio_map = {}
+        self.is_running = False
+        self.monitor_thread = None
+        self.javturbo_started_by_us = False
+        self.sort_reverse = False
+        self.processed_count = 0
+        self.last_heartbeat = time.time()
+
+        self.load_all()
+        self.build_ui()
+        self.log("软件已启动")
+        self.root.protocol("WM_DELETE_WINDOW", self.on_close)
+        self.root.after(800, self.startup_countdown)
+
+    def build_ui(self):
+        # 路径配置
+        path_frame = tk.LabelFrame(self.root, text="路径配置", padx=10, pady=6)
+        path_frame.pack(fill="x", padx=10, pady=4)
+
+        tk.Label(path_frame, text="A 下载目录：").grid(row=0, column=0, sticky="e")
+        self.path_a = tk.StringVar(value=self.config.get("path_a", ""))
+        tk.Entry(path_frame, textvariable=self.path_a, width=55).grid(row=0, column=1, padx=4)
+        tk.Button(path_frame, text="浏览", command=lambda: self.select_path(self.path_a)).grid(row=0, column=2)
+
+        tk.Label(path_frame, text="B 刮削输出：").grid(row=1, column=0, sticky="e", pady=3)
+        self.path_b = tk.StringVar(value=self.config.get("path_b", ""))
+        tk.Entry(path_frame, textvariable=self.path_b, width=55).grid(row=1, column=1, padx=4)
+        tk.Button(path_frame, text="浏览", command=lambda: self.select_path(self.path_b)).grid(row=1, column=2)
+
+        tk.Label(path_frame, text="C 最终分类：").grid(row=2, column=0, sticky="e")
+        self.path_c = tk.StringVar(value=self.config.get("path_c", ""))
+        tk.Entry(path_frame, textvariable=self.path_c, width=55).grid(row=2, column=1, padx=4)
+        tk.Button(path_frame, text="浏览", command=lambda: self.select_path(self.path_c)).grid(row=2, column=2)
+
+        tk.Label(path_frame, text="JavTurbo.exe：").grid(row=3, column=0, sticky="e", pady=3)
+        self.javturbo_path = tk.StringVar(value=self.config.get("javturbo_path", ""))
+        tk.Entry(path_frame, textvariable=self.javturbo_path, width=55).grid(row=3, column=1, padx=4)
+        tk.Button(path_frame, text="浏览", command=self.select_javturbo).grid(row=3, column=2)
+
+        # 主分割区域（列表可上下拉伸）
+        paned = tk.PanedWindow(self.root, orient=tk.VERTICAL, sashwidth=6, sashrelief=tk.RAISED)
+        paned.pack(fill="both", expand=True, padx=10, pady=4)
+
+        # 厂商映射
+        map_frame = tk.LabelFrame(paned, text="厂商映射", padx=8, pady=4)
+        paned.add(map_frame, minsize=120)
+
+        # 搜索栏
+        search_frame = tk.Frame(map_frame)
+        search_frame.pack(fill="x", pady=2)
+        tk.Label(search_frame, text="搜索：").pack(side="left")
+        self.search_var = tk.StringVar()
+        self.search_var.trace_add("write", lambda *a: self.filter_map())
+        tk.Entry(search_frame, textvariable=self.search_var, width=28).pack(side="left", padx=4)
+        tk.Button(search_frame, text="清除", command=lambda: self.search_var.set("")).pack(side="left", padx=2)
+        tk.Button(search_frame, text="查重", command=self.check_duplicates).pack(side="left", padx=4)
+
+        cols = ("from", "to")
+        tree_frame = tk.Frame(map_frame)
+        tree_frame.pack(fill="both", expand=True)
+        self.map_tree = ttk.Treeview(tree_frame, columns=cols, show="headings", selectmode="extended")
+        self.map_tree.heading("from", text="原始厂商名", command=lambda: self.sort_by("from"))
+        self.map_tree.heading("to", text="映射到", command=lambda: self.sort_by("to"))
+        self.map_tree.column("from", width=280, minwidth=100, stretch=True)
+        self.map_tree.column("to", width=280, minwidth=100, stretch=True)
+        vsb = ttk.Scrollbar(tree_frame, orient="vertical", command=self.map_tree.yview)
+        hsb = ttk.Scrollbar(tree_frame, orient="horizontal", command=self.map_tree.xview)
+        self.map_tree.configure(yscrollcommand=vsb.set, xscrollcommand=hsb.set)
+        self.map_tree.grid(row=0, column=0, sticky="nsew")
+        vsb.grid(row=0, column=1, sticky="ns")
+        hsb.grid(row=1, column=0, sticky="ew")
+        tree_frame.grid_rowconfigure(0, weight=1)
+        tree_frame.grid_columnconfigure(0, weight=1)
+
+        self.map_tree.tag_configure("dup_red", background="#ffcccc")
+        self.map_tree.tag_configure("dup_yellow", background="#fff3cd")
+
+        self.map_tree.bind("<Double-1>", lambda e: self.edit_map())
+        self.map_tree.bind("<Button-3>", self.show_map_menu)
+        self.map_tree.bind("<Return>", lambda e: self.edit_map())
+        self.map_tree.bind("<Delete>", lambda e: self.delete_map())
+        self.map_tree.bind("<Control-a>", self.select_all)
+        self.map_tree.bind("<Control-A>", self.select_all)
+
+        self.map_menu = tk.Menu(self.root, tearoff=0)
+        self.map_menu.add_command(label="新建", command=self.add_map)
+        self.map_menu.add_command(label="编辑", command=self.edit_map)
+        self.map_menu.add_command(label="删除", command=self.delete_map)
+
+        map_btn = tk.Frame(self.root)
+        map_btn.pack(pady=2)
+        tk.Button(map_btn, text="添加映射", command=self.add_map).pack(side="left", padx=3)
+        tk.Button(map_btn, text="编辑选中", command=self.edit_map).pack(side="left", padx=3)
+        tk.Button(map_btn, text="删除选中", command=self.delete_map).pack(side="left", padx=3)
+        tk.Button(map_btn, text="导入子目录", command=self.import_subdirs).pack(side="left", padx=3)
+        tk.Button(map_btn, text="导出映射", command=self.export_map).pack(side="left", padx=3)
+        tk.Button(map_btn, text="导入映射", command=self.import_map).pack(side="left", padx=3)
+
+        # 控制
+        ctrl = tk.Frame(self.root)
+        ctrl.pack(pady=6)
+        self.start_btn = tk.Button(ctrl, text="开始监控", bg="#4CAF50", fg="white", command=self.start_monitor)
+        self.start_btn.pack(side="left", padx=6)
+        self.stop_btn = tk.Button(ctrl, text="停止监控", bg="#f44336", fg="white", command=self.stop_monitor, state="disabled")
+        self.stop_btn.pack(side="left", padx=6)
+
+        opt = tk.Frame(self.root)
+        opt.pack(fill="x", padx=10)
+        self.auto_start_var = tk.BooleanVar(value=self.config.get("auto_start", False))
+        tk.Checkbutton(opt, text="开机自动启动", variable=self.auto_start_var, command=self.save_config).pack(side="left")
+
+        # 日志
+        log_frame = tk.Frame(paned)
+        paned.add(log_frame, minsize=60)
+        tk.Label(log_frame, text="日志：").pack(anchor="w")
+        self.log_area = scrolledtext.ScrolledText(log_frame, height=6)
+        self.log_area.pack(fill="both", expand=True)
+
+        # 状态栏
+        status = tk.Frame(self.root)
+        status.pack(fill="x", side="bottom")
+        self.count_label = tk.Label(status, text="共 0 条", anchor="w")
+        self.count_label.pack(side="left", padx=10)
+        # 不在启动时导入 pywinauto，仅显示占位
+        self.comp_label = tk.Label(status, text="组件：pywinauto -", anchor="e", fg="gray")
+        self.comp_label.pack(side="right", padx=10)
+        self.refresh_map_tree()
+
+    def center_window(self, win):
+        win.update_idletasks()
+        w, h = win.winfo_width(), win.winfo_height()
+        x = (win.winfo_screenwidth() - w) // 2
+        y = (win.winfo_screenheight() - h) // 2
+        win.geometry(f"+{x}+{y}")
+
+    def startup_countdown(self):
+        win = tk.Toplevel(self.root)
+        win.title("即将开始")
+        win.geometry("320x130")
+        win.transient(self.root)
+        self.center_window(win)
+        lbl = tk.Label(win, text="5 秒后自动开始监控", font=("微软雅黑", 11))
+        lbl.pack(pady=18)
+        cancelled = [False]
+        tk.Button(win, text="取消", command=lambda: (cancelled.__setitem__(0, True), win.destroy())).pack()
+
+        def tick(sec):
+            if cancelled[0] or not win.winfo_exists():
+                return
+            lbl.config(text=f"{sec} 秒后自动开始监控")
+            if sec <= 0:
+                win.destroy()
+                if self.path_a.get() and self.path_b.get() and self.path_c.get():
+                    self.start_monitor()
+                else:
+                    self.log("路径未配置完整，已取消自动监控")
+            else:
+                win.after(1000, lambda: tick(sec - 1))
+        tick(5)
+
+    def load_all(self):
+        self.config = {}
+        if os.path.exists(CONFIG_FILE):
+            try:
+                with open(CONFIG_FILE, "r", encoding="utf-8") as f:
+                    self.config = json.load(f)
+                # 规范化已有路径
+                for k in ("path_a", "path_b", "path_c", "javturbo_path"):
+                    if self.config.get(k):
+                        self.config[k] = os.path.normpath(self.config[k])
+            except Exception as e:
+                print(f"加载配置失败: {e}")
+        self.studio_map = {}
+        if os.path.exists(STUDIO_MAP_FILE):
+            try:
+                with open(STUDIO_MAP_FILE, "r", encoding="utf-8") as f:
+                    raw = json.load(f)
+                self.studio_map = {k: os.path.normpath(v) if v else v for k, v in raw.items()}
+            except Exception as e:
+                print(f"加载映射失败: {e}")
+
+    def save_config(self):
+        self.config.update({
+            "path_a": self.path_a.get(),
+            "path_b": self.path_b.get(),
+            "path_c": self.path_c.get(),
+            "javturbo_path": self.javturbo_path.get(),
+            "auto_start": self.auto_start_var.get()
+        })
+        try:
+            with open(CONFIG_FILE, "w", encoding="utf-8") as f:
+                json.dump(self.config, f, ensure_ascii=False, indent=2)
+        except Exception as e:
+            self.log(f"保存配置失败：{e}")
+
+    def save_studio_map(self):
+        try:
+            with open(STUDIO_MAP_FILE, "w", encoding="utf-8") as f:
+                json.dump(self.studio_map, f, ensure_ascii=False, indent=2)
+        except Exception as e:
+            self.log(f"保存映射失败：{e}")
+
+    def filter_map(self):
+        kw = self.search_var.get().strip().lower()
+        for i in self.map_tree.get_children():
+            self.map_tree.delete(i)
+        for k, v in self.studio_map.items():
+            if not kw or kw in k.lower() or kw in v.lower():
+                self.map_tree.insert("", "end", values=(k, v))
+        self.update_count()
+
+    def check_duplicates(self):
+        self.clear_highlight()
+        items = list(self.map_tree.get_children())
+        from_map = {}
+        to_map = {}
+        for item in items:
+            vals = self.map_tree.item(item, "values")
+            if not vals:
+                continue
+            f, t = vals[0].strip("<>").lower(), vals[1].lower()
+            from_map.setdefault(f, []).append(item)
+            to_map.setdefault(t, []).append(item)
+
+        # 完全重复：红色
+        red_items = []
+        for group in list(from_map.values()) + list(to_map.values()):
+            if len(group) > 1:
+                for item in group:
+                    self.map_tree.item(item, tags=("dup_red",))
+                    red_items.append(self.map_tree.item(item, "values")[0])
+
+        # 嫌疑重复：名称相似，黄色
+        yellow_items = []
+        keys = list(from_map.keys())
+        for i, a in enumerate(keys):
+            for b in keys[i+1:]:
+                if a != b and (a in b or b in a) and len(a) > 1 and len(b) > 1:
+                    for item in from_map.get(a, []) + from_map.get(b, []):
+                        if "dup_red" not in self.map_tree.item(item, "tags"):
+                            self.map_tree.item(item, tags=("dup_yellow",))
+                            yellow_items.append(self.map_tree.item(item, "values")[0])
+
+        self.log(f"查重完成：完全重复 {len(set(red_items))} 项，嫌疑重复 {len(set(yellow_items))} 项")
+        if red_items:
+            self.log("红色（完全重复）：" + ", ".join(set(red_items)))
+        if yellow_items:
+            self.log("黄色（嫌疑）：" + ", ".join(set(yellow_items)))
+
+        # 相关项置顶
+        red_set = set()
+        yellow_set = set()
+        for item in self.map_tree.get_children():
+            tags = self.map_tree.item(item, "tags")
+            if "dup_red" in tags:
+                red_set.add(item)
+            elif "dup_yellow" in tags:
+                yellow_set.add(item)
+        # 先移黄色，再移红色，保证红色在最上面
+        for item in yellow_set:
+            self.map_tree.move(item, "", 0)
+        for item in red_set:
+            self.map_tree.move(item, "", 0)
+
+    def clear_highlight(self):
+        for item in self.map_tree.get_children():
+            self.map_tree.item(item, tags=())
+
+    def refresh_map_tree(self):
+        for i in self.map_tree.get_children():
+            self.map_tree.delete(i)
+        items = sorted(self.studio_map.items(), key=lambda x: x[0].lower(), reverse=self.sort_reverse)
+        for k, v in items:
+            self.map_tree.insert("", "end", values=(k, v))
+        self.update_count()
+
+    def select_all(self, event=None):
+        self.map_tree.selection_set(self.map_tree.get_children())
+        return "break"
+
+    def update_count(self):
+        if hasattr(self, "count_label"):
+            total = len(self.studio_map)
+            shown = len(self.map_tree.get_children())
+            if shown == total or not self.search_var.get().strip():
+                self.count_label.config(text=f"共 {total} 条")
+            else:
+                self.count_label.config(text=f"显示 {shown} / 共 {total} 条")
+
+    def sort_by(self, key):
+        self.sort_reverse = not self.sort_reverse
+        items = [(self.map_tree.set(k, key), k) for k in self.map_tree.get_children("")]
+        items.sort(reverse=self.sort_reverse)
+        for index, (val, k) in enumerate(items):
+            self.map_tree.move(k, "", index)
+
+    def show_map_menu(self, event):
+        item = self.map_tree.identify_row(event.y)
+        if item:
+            self.map_tree.selection_set(item)
+        self.map_menu.post(event.x_root, event.y_root)
+
+    def add_map(self):
+        self.open_map_dialog()
+
+    def edit_map(self):
+        sel = self.map_tree.selection()
+        if not sel:
+            return
+        vals = self.map_tree.item(sel[0], "values")
+        self.open_map_dialog(vals[0], vals[1])
+
+    def delete_map(self):
+        sel = self.map_tree.selection()
+        if not sel:
+            return
+        count = 0
+        for item in sel:
+            vals = self.map_tree.item(item, "values")
+            if vals:
+                key = vals[0]
+                self.studio_map.pop(key, None)
+                count += 1
+        if count:
+            self.save_studio_map()
+            self.refresh_map_tree()
+            self.log(f"已删除 {count} 条映射")
+
+    def open_map_dialog(self, old_from=None, old_to=None):
+        dlg = tk.Toplevel(self.root)
+        dlg.title("编辑映射" if old_from else "添加映射")
+        dlg.geometry("520x210")
+        dlg.transient(self.root)
+        self.center_window(dlg)
+
+        tk.Label(dlg, text="原始名称：").grid(row=0, column=0, padx=10, pady=10, sticky="e")
+        from_v = tk.StringVar(value=old_from or "")
+        entry_from = tk.Entry(dlg, textvariable=from_v, width=36)
+        entry_from.grid(row=0, column=1)
+        entry_from.focus()
+        tk.Label(dlg, text="无 <> 时自动添加；已有则保持原样", fg="gray").grid(row=1, column=1, sticky="w")
+
+        tk.Label(dlg, text="映射到：").grid(row=2, column=0, padx=10, pady=6, sticky="e")
+        to_v = tk.StringVar(value=old_to or "")
+        tk.Entry(dlg, textvariable=to_v, width=30).grid(row=2, column=1, sticky="w")
+        tk.Button(dlg, text="浏览", command=lambda: to_v.set(filedialog.askdirectory() or to_v.get())).grid(row=2, column=2, padx=4)
+
+        def save():
+            raw = from_v.get().strip()
+            t = to_v.get().strip()
+            if not raw or not t:
+                messagebox.showwarning("提示", "请填写完整", parent=dlg)
+                return
+            try:
+                # 保持组合形式作为一条：<A><B> 或 <A>B → <A><B>
+                tags = re.findall(r"<([^>]+)>", raw)
+                temp = re.sub(r"<[^>]*>", " ", raw)
+                extras = [x.strip() for x in re.split(r"[\s,，]+", temp) if x.strip()]
+                parts = [p.strip() for p in tags + extras if p.strip()]
+                if not parts:
+                    messagebox.showwarning("提示", "名称无效", parent=dlg)
+                    return
+                # 组合成一条：<Fitch><123>
+                name = "".join(f"<{p}>" for p in parts)
+                dest = t
+                try:
+                    if len(t) > 1 and t[1] == ":":
+                        dest = os.path.normpath(t)
+                except:
+                    pass
+                if old_from and old_from in self.studio_map:
+                    del self.studio_map[old_from]
+                self.studio_map[name] = dest
+                self.save_studio_map()
+                self.refresh_map_tree()
+                self.log(f"已保存：{name} → {dest}")
+                dlg.destroy()
+            except Exception as e:
+                self.log(f"保存出错：{e}")
+                messagebox.showerror("保存失败", str(e), parent=dlg)
+
+        tk.Button(dlg, text="确定", command=save).grid(row=3, column=1, pady=12)
+        dlg.bind("<Return>", lambda e: save())
+
+    def export_map(self):
+        path = filedialog.asksaveasfilename(title="导出映射", defaultextension=".json", filetypes=[("JSON", "*.json")])
+        if not path:
+            return
+        try:
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump(self.studio_map, f, ensure_ascii=False, indent=2)
+            self.log(f"已导出 {len(self.studio_map)} 条映射")
+        except Exception as e:
+            self.log(f"导出失败：{e}")
+
+    def import_map(self):
+        path = filedialog.askopenfilename(title="导入映射", filetypes=[("JSON", "*.json")])
+        if not path:
+            return
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            if not isinstance(data, dict):
+                self.log("导入失败：格式不正确")
+                return
+        except Exception as e:
+            self.log(f"读取失败：{e}")
+            return
+        conflicts = [k for k in data if k in self.studio_map and self.studio_map[k] != data[k]]
+        overwrite = False
+        if conflicts:
+            msg = f"发现 {len(conflicts)} 条冲突，是否覆盖？\n" + "\n".join(conflicts[:8])
+            overwrite = messagebox.askyesno("导入冲突", msg)
+        added = updated = skipped = 0
+        for k, v in data.items():
+            v = os.path.normpath(v) if v else v
+            if k not in self.studio_map:
+                self.studio_map[k] = v
+                added += 1
+            elif self.studio_map[k] != v:
+                if overwrite:
+                    self.studio_map[k] = v
+                    updated += 1
+                else:
+                    skipped += 1
+        self.save_studio_map()
+        self.refresh_map_tree()
+        self.log(f"导入完成：新增 {added}，覆盖 {updated}，跳过 {skipped}")
+
+    def import_subdirs(self):
+        path = filedialog.askdirectory(title="选择要导入子目录的路径")
+        if not path or not os.path.isdir(path):
+            return
+        count = 0
+        try:
+            for name in os.listdir(path):
+                full = os.path.normpath(os.path.join(path, name))
+                if os.path.isdir(full):
+                    key = f"<{name}>"
+                    if key not in self.studio_map and name not in self.studio_map:
+                        self.studio_map[key] = full
+                        count += 1
+            if count:
+                self.save_studio_map()
+                self.refresh_map_tree()
+            self.log(f"导入完成，新增 {count} 项")
+        except Exception as e:
+            self.log(f"导入失败：{e}")
+
+    def select_path(self, var):
+        path = filedialog.askdirectory(title="选择文件夹")
+        if path:
+            path = os.path.normpath(path)
+            var.set(path)
+            self.save_config()
+            self.log(f"已设置路径：{path}")
+
+    def select_javturbo(self):
+        try:
+            path = filedialog.askopenfilename(title="选择 JavTurbo.exe", filetypes=[("Executable", "*.exe")])
+            if path:
+                path = os.path.normpath(path)
+                self.javturbo_path.set(path)
+                self.save_config()
+        except Exception as e:
+            self.log(f"选择失败：{e}")
+
+    def log(self, msg):
+        line = f"[{time.strftime('%H:%M:%S')}] {msg}\n"
+        self.log_area.insert(tk.END, line)
+        self.log_area.see(tk.END)
+        # 保留更多日志
+        try:
+            lines = int(self.log_area.index("end-1c").split(".")[0])
+            if lines > 3000:
+                self.log_area.delete("1.0", "500.0")
+        except:
+            pass
+
+    def get_studio_from_nfo(self, folder):
+        """返回 (目标路径或厂商名, 是否已映射)"""
+        for f in os.listdir(folder):
+            if f.lower().endswith(".nfo"):
+                try:
+                    with open(os.path.join(folder, f), "r", encoding="utf-8", errors="ignore") as fh:
+                        content = fh.read()
+                    m = re.search(r"<studio>(.*?)</studio>", content, re.I | re.S)
+                    if m:
+                        studio = m.group(1).strip()
+                        # 按 / \ 拆分，逐段匹配映射
+                        parts = re.split(r"[/\\]", studio)
+                        for part in parts:
+                            part = part.strip()
+                            if not part:
+                                continue
+                            # 精确匹配
+                            if part in self.studio_map:
+                                return self.studio_map[part], True
+                            # 组合键匹配 <A><B>
+                            for key, path in self.studio_map.items():
+                                tags = re.findall(r"<([^>]+)>", key)
+                                if part in tags:
+                                    return path, True
+                        # 未命中映射：取第一段，替换非法字符
+                        safe = re.sub(r'[<>:"/\\|?*]', "_", parts[0].strip()) if parts else "未知"
+                        return safe or "未知", False
+                except Exception as e:
+                    self.log(f"读取 NFO 失败 {folder}：{e}")
+        return None, False
+
+    def cleanup_folder_a(self, path):
+        if not os.path.isdir(path):
+            return
+        deleted = 0
+        for root, dirs, files in os.walk(path):
+            for f in files:
+                full = os.path.join(root, f)
+                try:
+                    if f.lower().endswith(".url"):
+                        os.remove(full)
+                        deleted += 1
+                    elif f.lower().endswith((".mp4", ".mkv", ".avi", ".wmv", ".mov", ".flv")):
+                        size = os.path.getsize(full)
+                        if 0.5 * 1024 * 1024 <= size <= 3 * 1024 * 1024:
+                            os.remove(full)
+                            deleted += 1
+                except:
+                    pass
+        for root, dirs, files in os.walk(path, topdown=False):
+            for d in dirs:
+                full = os.path.join(root, d)
+                try:
+                    if not os.listdir(full):
+                        os.rmdir(full)
+                        deleted += 1
+                except:
+                    pass
+        if deleted:
+            self.log(f"A 清理完成，删除 {deleted} 项")
+
+    def has_video_in_a(self, path):
+        if not os.path.isdir(path):
+            return False
+        for root, dirs, files in os.walk(path):
+            for f in files:
+                if f.lower().endswith((".mp4", ".mkv", ".avi", ".wmv", ".mov", ".flv", ".ts", ".m4v")):
+                    return True
+        return False
+
+    def wait_window_ready(self, window, timeout=8):
+        start = time.time()
+        while time.time() - start < timeout:
+            try:
+                window.child_window(title="扫描", control_type="Button").exists(timeout=0.5)
+                return True
+            except:
+                time.sleep(0.4)
+        return False
+
+    def close_javturbo(self):
+        App = get_application()
+        if not App or not self.javturbo_started_by_us:
+            return
+        try:
+            app = App(backend="uia").connect(title="JavTurbo", timeout=3)
+            app.window(title="JavTurbo").close()
+            self.log("已关闭 JavTurbo")
+            self.javturbo_started_by_us = False
+        except:
+            pass
+
+    def trigger_javturbo(self):
+        App = get_application()
+        if hasattr(self, "comp_label"):
+            self.comp_label.config(text=f"组件：pywinauto {'✓' if App else '✗'}")
+        if not App:
+            self.log("错误：未安装 pywinauto，无法操作 JavTurbo")
+            return False
+        exe = self.javturbo_path.get()
+        if not exe or not os.path.exists(exe):
+            self.log("错误：JavTurbo 路径无效")
+            return False
+
+        for attempt in range(1, 4):
+            self.log(f"尝试操作 JavTurbo（第 {attempt}/3 次）")
+            try:
+                try:
+                    app = App(backend="uia").connect(title="JavTurbo", timeout=2)
+                except:
+                    self.log("正在启动 JavTurbo...")
+                    os.startfile(exe)
+                    self.javturbo_started_by_us = True
+                    time.sleep(4)
+                    app = App(backend="uia").connect(title="JavTurbo", timeout=8)
+
+                window = app.window(title="JavTurbo")
+                window.set_focus()
+                if not self.wait_window_ready(window):
+                    self.log("窗口未就绪，重试")
+                    continue
+                window.child_window(title="扫描", control_type="Button").click()
+                self.log("已点击「扫描」")
+                time.sleep(2)
+                window.child_window(title="刮削", control_type="Button").click()
+                self.log("已点击「刮削」")
+                return True
+            except Exception as e:
+                self.log(f"操作失败：{e}")
+                time.sleep(2)
+        self.log("JavTurbo 操作连续失败 3 次，跳过本轮")
+        return False
+
+    def classify_from_b(self):
+        path_b = self.path_b.get()
+        path_c = self.path_c.get()
+        if not os.path.isdir(path_b) or not path_c:
+            return 0
+        count = 0
+        for name in os.listdir(path_b):
+            full = os.path.join(path_b, name)
+            if not os.path.isdir(full) or not re.search(r"[A-Za-z]+-?\d+", name):
+                continue
+            studio, mapped = self.get_studio_from_nfo(full)
+            if studio is None:
+                self.log(f"跳过（NFO 读取失败或无 studio）：{name}")
+                continue
+            if mapped:
+                # 已映射：studio 是完整目标路径
+                dest_dir = os.path.join(studio, name)
+            else:
+                # 未映射：用厂商名在 C 下建目录
+                dest_dir = os.path.join(path_c, studio, name)
+            if os.path.exists(dest_dir):
+                self.log(f"跳过（目标已存在）：{name} → {dest_dir}")
+                continue
+            try:
+                os.makedirs(os.path.dirname(dest_dir), exist_ok=True)
+                shutil.move(full, dest_dir)
+                self.log(f"分类完成：{name} → {studio}")
+                count += 1
+            except Exception as e:
+                self.log(f"分类失败 {name}：{e}")
+        return count
+
+    def start_monitor(self):
+        if not all([self.path_a.get(), self.path_b.get(), self.path_c.get()]):
+            messagebox.showwarning("提示", "请先配置 A、B、C 路径")
+            return
+        if not os.path.isdir(self.path_a.get()):
+            self.log("错误：A 路径无效，监控暂停")
+            return
+        self.is_running = True
+        self.start_btn.config(state="disabled")
+        self.stop_btn.config(state="normal")
+        self.processed_count = 0
+        self.log("监控已启动")
+        self.monitor_thread = threading.Thread(target=self.monitor_loop, daemon=True)
+        self.monitor_thread.start()
+
+    def stop_monitor(self):
+        self.is_running = False
+        self.start_btn.config(state="normal")
+        self.stop_btn.config(state="disabled")
+        self.close_javturbo()
+        self.log("监控已停止")
+
+    def monitor_loop(self):
+        path_a = self.path_a.get()
+        while self.is_running:
+            try:
+                if not os.path.isdir(path_a):
+                    self.log("错误：A 路径失效，监控暂停")
+                    self.root.after(0, self.stop_monitor)
+                    break
+                self.cleanup_folder_a(path_a)
+                if self.has_video_in_a(path_a):
+                    self.log("检测到新视频，开始处理...")
+                    if self.trigger_javturbo():
+                        self.log("等待刮削完成（A 文件夹清空）...")
+                        for i in range(40):
+                            if not self.has_video_in_a(path_a):
+                                self.log("A 文件夹已清空")
+                                break
+                            if i % 5 == 0:
+                                self.log(f"仍在等待刮削... ({i*3}秒)")
+                            time.sleep(3)
+                        else:
+                            self.log("等待超时，A 文件夹仍有视频")
+                        self.close_javturbo()
+                        self.log("本轮刮削完成")
+                classified = self.classify_from_b()
+                self.processed_count += classified
+                # 心跳
+                if time.time() - self.last_heartbeat > 600:
+                    a_status = "有视频" if self.has_video_in_a(path_a) else "空闲"
+                    b_count = len([n for n in os.listdir(self.path_b.get()) if os.path.isdir(os.path.join(self.path_b.get(), n))]) if os.path.isdir(self.path_b.get()) else 0
+                    self.log(f"心跳：监控正常，A {a_status} / B 待分类 {b_count} 个 / 本轮已处理 {self.processed_count}")
+                    self.last_heartbeat = time.time()
+                time.sleep(5)
+            except Exception as e:
+                self.log(f"监控出错：{type(e).__name__}: {e}")
+                time.sleep(5)
+
+    def on_close(self):
+        self.save_config()
+        self.root.destroy()
+
+if __name__ == "__main__":
+    root = tk.Tk()
+    app = JavOrganizer(root)
+    root.mainloop()
