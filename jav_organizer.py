@@ -7,6 +7,12 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, ttk, scrolledtext
 import sys
 import re
+import urllib.request
+
+# 当前版本（更新时改这里）
+VERSION = "1.0.0"
+UPDATE_URL = "https://raw.githubusercontent.com/misakitoru/jav-organizer/main/jav_organizer.py"
+VERSION_URL = "https://raw.githubusercontent.com/misakitoru/jav-organizer/main/version.txt"
 
 # pywinauto 延迟导入
 _Application = None
@@ -39,8 +45,9 @@ class JavOrganizer:
 
         self.load_all()
         self.build_ui()
-        self.log("软件已启动")
+        self.log(f"软件已启动 v{VERSION}")
         self.root.protocol("WM_DELETE_WINDOW", self.on_close)
+        self.root.after(500, self.check_update)
         self.root.after(800, self.startup_countdown)
 
     def build_ui(self):
@@ -156,6 +163,44 @@ class JavOrganizer:
         self.comp_label = tk.Label(status, text="组件：pywinauto -", anchor="e", fg="gray")
         self.comp_label.pack(side="right", padx=10)
         self.refresh_map_tree()
+
+    def check_update(self):
+        """启动时检查 GitHub 是否有新版本"""
+        def do_check():
+            try:
+                req = urllib.request.Request(VERSION_URL, headers={"User-Agent": "JavOrganizer"})
+                with urllib.request.urlopen(req, timeout=5) as resp:
+                    remote_ver = resp.read().decode().strip()
+                if remote_ver and remote_ver != VERSION:
+                    self.root.after(0, lambda: self.prompt_update(remote_ver))
+            except Exception:
+                pass  # 网络失败静默忽略
+        threading.Thread(target=do_check, daemon=True).start()
+
+    def prompt_update(self, new_ver):
+        if messagebox.askyesno("发现新版本", f"当前版本 {VERSION}\n最新版本 {new_ver}\n\n是否立即更新？"):
+            self.do_update()
+
+    def do_update(self):
+        try:
+            self.log("正在下载更新...")
+            req = urllib.request.Request(UPDATE_URL, headers={"User-Agent": "JavOrganizer"})
+            with urllib.request.urlopen(req, timeout=15) as resp:
+                new_code = resp.read()
+            # 备份当前文件
+            current = os.path.abspath(sys.argv[0])
+            backup = current + ".bak"
+            if os.path.exists(current):
+                shutil.copy2(current, backup)
+            with open(current, "wb") as f:
+                f.write(new_code)
+            self.log("更新完成，即将重启")
+            messagebox.showinfo("更新完成", "程序将重启以应用更新")
+            # 重启
+            os.execl(sys.executable, sys.executable, current)
+        except Exception as e:
+            self.log(f"更新失败：{e}")
+            messagebox.showerror("更新失败", str(e))
 
     def center_window(self, win):
         win.update_idletasks()
