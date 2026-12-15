@@ -860,6 +860,63 @@ class JavOrganizer:
         self.log("JavTurbo 操作连续失败 3 次，跳过本轮")
         return False
 
+    def move_with_progress(self, src, dst):
+        """跨盘移动时显示进度（同盘直接移动）"""
+        src_drive = os.path.splitdrive(src)[0].upper()
+        dst_drive = os.path.splitdrive(dst)[0].upper()
+        if src_drive == dst_drive:
+            shutil.move(src, dst)
+            return
+
+        # 跨盘：复制后删除，显示进度
+        win = tk.Toplevel(self.root)
+        win.title("正在移动")
+        win.geometry("420x120")
+        win.transient(self.root)
+        win.grab_set()
+        self.center_window(win)
+
+        name = os.path.basename(src)
+        tk.Label(win, text=f"正在移动：{name}", font=("", 10)).pack(pady=8)
+        prog = ttk.Progressbar(win, mode="indeterminate", length=380)
+        prog.pack(pady=6)
+        prog.start(10)
+        status = tk.Label(win, text="复制中...")
+        status.pack()
+
+        error = [None]
+        def do_move():
+            try:
+                total = 0
+                for root, dirs, files in os.walk(src):
+                    for f in files:
+                        total += os.path.getsize(os.path.join(root, f))
+                copied = [0]
+
+                os.makedirs(dst, exist_ok=True)
+                for root, dirs, files in os.walk(src):
+                    rel = os.path.relpath(root, src)
+                    dst_root = os.path.join(dst, rel) if rel != "." else dst
+                    os.makedirs(dst_root, exist_ok=True)
+                    for f in files:
+                        src_file = os.path.join(root, f)
+                        dst_file = os.path.join(dst_root, f)
+                        shutil.copy2(src_file, dst_file)
+                        copied[0] += os.path.getsize(src_file)
+                        pct = int(copied[0] * 100 / total) if total else 100
+                        self.root.after(0, lambda p=pct: status.config(text=f"已复制 {p}%"))
+                self.root.after(0, lambda: status.config(text="删除源文件..."))
+                shutil.rmtree(src)
+            except Exception as e:
+                error[0] = e
+            finally:
+                self.root.after(0, win.destroy)
+
+        threading.Thread(target=do_move, daemon=True).start()
+        self.root.wait_window(win)
+        if error[0]:
+            raise error[0]
+
     def classify_from_b(self):
         path_b = self.path_b.get()
         path_c = self.path_c.get()
@@ -887,7 +944,7 @@ class JavOrganizer:
                 continue
             try:
                 os.makedirs(os.path.dirname(dest_dir), exist_ok=True)
-                shutil.move(full, dest_dir)
+                self.move_with_progress(full, dest_dir)
                 self.log(f"分类完成：{name} → {studio}")
                 count += 1
             except Exception as e:
@@ -933,7 +990,7 @@ class JavOrganizer:
                 continue
             try:
                 os.makedirs(os.path.dirname(dest_dir), exist_ok=True)
-                shutil.move(code_full, dest_dir)
+                self.move_with_progress(code_full, dest_dir)
                 self.log(f"重新分类：{code_dir} → {new_studio}")
                 moved += 1
             except Exception as e:
