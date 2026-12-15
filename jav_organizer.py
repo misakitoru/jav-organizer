@@ -10,7 +10,7 @@ import re
 import urllib.request
 
 # 当前版本（更新时改这里）
-VERSION = "1.0.3"
+VERSION = "1.0.4"
 UPDATE_URL = "https://raw.githubusercontent.com/misakitoru/jav-organizer/main/jav_organizer.py"
 VERSION_URL = "https://raw.githubusercontent.com/misakitoru/jav-organizer/main/version.txt"
 
@@ -140,12 +140,12 @@ class JavOrganizer:
         self.start_btn.pack(side="left", padx=6)
         self.stop_btn = tk.Button(ctrl, text="停止监控", bg="#f44336", fg="white", command=self.stop_monitor, state="disabled")
         self.stop_btn.pack(side="left", padx=6)
+        tk.Button(ctrl, text="检查更新", command=self.check_update).pack(side="left", padx=6)
 
         opt = tk.Frame(self.root)
         opt.pack(fill="x", padx=10)
         self.auto_start_var = tk.BooleanVar(value=self.config.get("auto_start", False))
         tk.Checkbutton(opt, text="开机自动启动", variable=self.auto_start_var, command=self.save_config).pack(side="left")
-        tk.Button(opt, text="检查更新", command=self.check_update).pack(side="right", padx=10)
 
         # 日志
         log_frame = tk.Frame(paned)
