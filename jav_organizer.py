@@ -47,8 +47,8 @@ class JavOrganizer:
     def __init__(self, root):
         self.root = root
         self.root.title("JavTurbo 自动化整理器")
-        self.root.geometry("980x760")
-        self.root.minsize(800, 600)
+        self.root.geometry("1020x800")
+        self.root.minsize(900, 680)
         self.studio_map = {}
         self.is_running = False
         self.monitor_thread = None
@@ -67,25 +67,26 @@ class JavOrganizer:
         # 路径配置
         path_frame = tk.LabelFrame(self.root, text="路径配置", padx=10, pady=6)
         path_frame.pack(fill="x", padx=10, pady=4)
+        path_frame.columnconfigure(1, weight=1)
 
         tk.Label(path_frame, text="A 下载目录：").grid(row=0, column=0, sticky="e")
         self.path_a = tk.StringVar(value=self.config.get("path_a", ""))
-        tk.Entry(path_frame, textvariable=self.path_a, width=55).grid(row=0, column=1, padx=4)
+        tk.Entry(path_frame, textvariable=self.path_a).grid(row=0, column=1, padx=4, sticky="ew")
         tk.Button(path_frame, text="浏览", command=lambda: self.select_path(self.path_a)).grid(row=0, column=2)
 
         tk.Label(path_frame, text="B 刮削输出：").grid(row=1, column=0, sticky="e", pady=3)
         self.path_b = tk.StringVar(value=self.config.get("path_b", ""))
-        tk.Entry(path_frame, textvariable=self.path_b, width=55).grid(row=1, column=1, padx=4)
+        tk.Entry(path_frame, textvariable=self.path_b).grid(row=1, column=1, padx=4, sticky="ew")
         tk.Button(path_frame, text="浏览", command=lambda: self.select_path(self.path_b)).grid(row=1, column=2)
 
         tk.Label(path_frame, text="C 最终分类：").grid(row=2, column=0, sticky="e")
         self.path_c = tk.StringVar(value=self.config.get("path_c", ""))
-        tk.Entry(path_frame, textvariable=self.path_c, width=55).grid(row=2, column=1, padx=4)
+        tk.Entry(path_frame, textvariable=self.path_c).grid(row=2, column=1, padx=4, sticky="ew")
         tk.Button(path_frame, text="浏览", command=lambda: self.select_path(self.path_c)).grid(row=2, column=2)
 
         tk.Label(path_frame, text="JavTurbo.exe：").grid(row=3, column=0, sticky="e", pady=3)
         self.javturbo_path = tk.StringVar(value=self.config.get("javturbo_path", ""))
-        tk.Entry(path_frame, textvariable=self.javturbo_path, width=55).grid(row=3, column=1, padx=4)
+        tk.Entry(path_frame, textvariable=self.javturbo_path).grid(row=3, column=1, padx=4, sticky="ew")
         tk.Button(path_frame, text="浏览", command=self.select_javturbo).grid(row=3, column=2)
 
         # 主分割区域（列表可上下拉伸）
@@ -142,13 +143,16 @@ class JavOrganizer:
 
         map_btn = tk.Frame(self.root)
         map_btn.pack(fill="x", pady=2)
-        tk.Button(map_btn, text="添加映射", command=self.add_map).pack(side="left", padx=3)
-        tk.Button(map_btn, text="编辑选中", command=self.edit_map).pack(side="left", padx=3)
-        tk.Button(map_btn, text="删除选中", command=self.delete_map).pack(side="left", padx=3)
-        tk.Button(map_btn, text="重新分类", command=self.reclassify_c).pack(side="left", padx=3)
-        tk.Button(map_btn, text="导入子目录", command=self.import_subdirs).pack(side="left", padx=3)
-        tk.Button(map_btn, text="导出映射", command=self.export_map).pack(side="left", padx=3)
-        tk.Button(map_btn, text="导入映射", command=self.import_map).pack(side="left", padx=3)
+        for text, cmd in [
+            ("添加映射", self.add_map),
+            ("编辑选中", self.edit_map),
+            ("删除选中", self.delete_map),
+            ("重新分类", self.reclassify_c),
+            ("导入子目录", self.import_subdirs),
+            ("导出映射", self.export_map),
+            ("导入映射", self.import_map),
+        ]:
+            tk.Button(map_btn, text=text, command=cmd).pack(side="left", padx=3)
 
         # 控制
         ctrl = tk.Frame(self.root)
