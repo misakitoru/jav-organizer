@@ -871,29 +871,48 @@ class JavOrganizer:
             shutil.move(src, dst)
             return
 
-        # 跨盘：复制后删除，日志显示进度
+        # 跨盘：复制后删除
         self.log(f"跨盘移动开始：{name}")
+
+        # 收集所有文件
+        all_files = []
         total = 0
         for root, dirs, files in os.walk(src):
             for f in files:
-                total += os.path.getsize(os.path.join(root, f))
+                fp = os.path.join(root, f)
+                sz = os.path.getsize(fp)
+                all_files.append((fp, sz))
+                total += sz
 
         copied = 0
-        last_pct = -1
         os.makedirs(dst, exist_ok=True)
-        for root, dirs, files in os.walk(src):
-            rel = os.path.relpath(root, src)
-            dst_root = os.path.join(dst, rel) if rel != "." else dst
-            os.makedirs(dst_root, exist_ok=True)
-            for f in files:
-                src_file = os.path.join(root, f)
-                dst_file = os.path.join(dst_root, f)
+        for src_file, fsize in all_files:
+            rel = os.path.relpath(src_file, src)
+            dst_file = os.path.join(dst, rel)
+            os.makedirs(os.path.dirname(dst_file), exist_ok=True)
+
+            # 大文件分块复制，实时更新进度
+            if fsize > 10 * 1024 * 1024:  # >10MB 分块
+                self.log(f"  复制：{os.path.basename(src_file)} ({fsize // 1024 // 1024}MB)")
+                with open(src_file, "rb") as sf, open(dst_file, "wb") as df:
+                    chunk = 4 * 1024 * 1024  # 4MB
+                    while True:
+                        data = sf.read(chunk)
+                        if not data:
+                            break
+                        df.write(data)
+                        copied += len(data)
+                        pct = int(copied * 100 / total) if total else 100
+                        # 每 5% 更新一次
+                        if pct % 5 == 0:
+                            self.log(f"    进度：{pct}%")
+                # 复制修改时间
+                shutil.copystat(src_file, dst_file)
+            else:
                 shutil.copy2(src_file, dst_file)
-                copied += os.path.getsize(src_file)
+                copied += fsize
                 pct = int(copied * 100 / total) if total else 100
-                if pct >= last_pct + 10:  # 每 10% 记一次
-                    self.log(f"  进度：{pct}%")
-                    last_pct = pct
+                self.log(f"  复制：{os.path.basename(src_file)} → {pct}%")
 
         self.log(f"  删除源文件...")
         shutil.rmtree(src)
