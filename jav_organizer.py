@@ -193,7 +193,8 @@ class JavOrganizer:
                 else:
                     self.root.after(0, lambda: (self.log("已是最新版本"), messagebox.showinfo("检查更新", f"当前已是最新版本 {VERSION}")))
             except Exception as e:
-                self.root.after(0, lambda: (self.log(f"检查失败：{e}"), messagebox.showerror("检查更新", f"无法连接服务器\n{e}")))
+                err = str(e)
+                self.root.after(0, lambda err=err: (self.log(f"检查失败：{err}"), messagebox.showerror("检查更新", f"无法连接服务器\n{err}")))
         threading.Thread(target=do_check, daemon=True).start()
 
     def prompt_update(self, new_ver):
@@ -249,7 +250,8 @@ class JavOrganizer:
                             vf.write(new_ver + "\n")
                         self.root.after(0, lambda: self.log(f"version.txt 已更新为 {new_ver}"))
                 except Exception as ve:
-                    self.root.after(0, lambda: self.log(f"更新 version.txt 失败：{ve}"))
+                    ve_str = str(ve)
+                    self.root.after(0, lambda ve_str=ve_str: self.log(f"更新 version.txt 失败：{ve_str}"))
 
                 def restart():
                     messagebox.showinfo("更新完成", "即将重启程序")
@@ -647,7 +649,8 @@ class JavOrganizer:
                     err = (result.stderr or result.stdout or "未知错误")[-500:]
                     self.root.after(0, lambda: (self.log(f"更新失败：{err}"), messagebox.showerror("更新失败", err)))
             except Exception as e:
-                self.root.after(0, lambda: (self.log(f"更新失败：{e}"), messagebox.showerror("更新失败", str(e))))
+                e_str = str(e)
+                self.root.after(0, lambda e_str=e_str: (self.log(f"更新失败：{e_str}"), messagebox.showerror("更新失败", e_str)))
         threading.Thread(target=do_update, daemon=True).start()
         try:
             path = filedialog.askopenfilename(title="选择 JavTurbo.exe", filetypes=[("Executable", "*.exe")])
