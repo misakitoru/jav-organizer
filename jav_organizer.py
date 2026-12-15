@@ -751,12 +751,12 @@ class JavOrganizer:
             for f in files:
                 full = os.path.join(root, f)
                 try:
-                    if f.lower().endswith(".url"):
+                    if f.lower().endswith(".url") or f.lower().endswith(".html"):
                         os.remove(full)
                         deleted += 1
                     elif f.lower().endswith((".mp4", ".mkv", ".avi", ".wmv", ".mov", ".flv")):
                         size = os.path.getsize(full)
-                        if 0.5 * 1024 * 1024 <= size <= 3 * 1024 * 1024:
+                        if size <= 50 * 1024 * 1024:  # 50MB 以内
                             os.remove(full)
                             deleted += 1
                 except:
