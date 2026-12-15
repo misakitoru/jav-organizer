@@ -6,7 +6,7 @@ import json
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk, scrolledtext
 import sys
-import re
+import unicodedata
 import urllib.request
 import subprocess
 
@@ -705,19 +705,22 @@ class JavOrganizer:
                             part = part.strip()
                             if not part:
                                 continue
-                            part_lower = part.lower()
-                            # 精确匹配（忽略大小写）
+                            # 归一化：全半角统一 + 小写
+                            part_norm = unicodedata.normalize("NFKC", part).lower()
+                            # 精确匹配
                             for key, path in self.studio_map.items():
-                                if key.lower() == part_lower:
+                                key_norm = unicodedata.normalize("NFKC", key).lower()
+                                if key_norm == part_norm:
                                     self.log(f"精确匹配: {part} → {path}")
                                     return path, True
-                            # 组合键匹配 <A><B>（忽略大小写）
+                            # 组合键匹配 <A><B>
                             for key, path in self.studio_map.items():
                                 tags = re.findall(r"<([^>]+)>", key)
-                                tags_lower = [t.lower() for t in tags]
-                                if part_lower in tags_lower:
-                                    self.log(f"标签匹配: {part} → {path}")
-                                    return path, True
+                                for tag in tags:
+                                    tag_norm = unicodedata.normalize("NFKC", tag).lower()
+                                    if tag_norm == part_norm:
+                                        self.log(f"标签匹配: {part} → {path}")
+                                        return path, True
                         # 未命中映射：取第一段，替换非法字符
                         safe = re.sub(r'[<>:"/\\|?*]', "_", parts[0].strip()) if parts else "未知"
                         self.log(f"未匹配，使用: {safe}")
