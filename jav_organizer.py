@@ -821,28 +821,28 @@ class JavOrganizer:
             try:
                 app = None
                 try:
-                    app = App(backend="uia").connect(title="JavTurbo", timeout=3)
+                    # 只匹配顶层窗口，避免多个同名子窗口冲突
+                    app = App(backend="uia").connect(title="JavTurbo", top_level_only=True, timeout=3)
                 except Exception as ce:
                     self.log(f"连接失败：{ce}，尝试启动")
                     os.startfile(exe)
                     self.javturbo_started_by_us = True
                     time.sleep(5)
                     try:
-                        app = App(backend="uia").connect(title="JavTurbo", timeout=10)
+                        app = App(backend="uia").connect(title="JavTurbo", top_level_only=True, timeout=10)
                     except Exception as ce2:
-                        # 尝试列出所有窗口辅助排查
                         try:
                             from pywinauto import Desktop
                             wins = Desktop(backend="uia").windows()
                             titles = [w.window_text() for w in wins if w.window_text()]
-                            self.log(f"当前窗口：{titles[:10]}")
+                            self.log(f"当前窗口：{titles[:15]}")
                         except:
                             pass
                         self.log(f"启动后仍无法连接：{ce2}")
                         time.sleep(2)
                         continue
 
-                window = app.window(title="JavTurbo")
+                window = app.window(title="JavTurbo", top_level_only=True)
                 window.set_focus()
                 if not self.wait_window_ready(window):
                     self.log("窗口未就绪（未找到扫描按钮），重试")
