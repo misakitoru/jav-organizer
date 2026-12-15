@@ -697,6 +697,16 @@ class JavOrganizer:
         except Exception:
             pass
 
+    def update_last_log(self, msg):
+        """更新最后一行日志（用于进度刷新）"""
+        try:
+            last_line = self.log_area.index("end-2c linestart")
+            self.log_area.delete(last_line, "end-1c")
+            self.log_area.insert(last_line, f"[{time.strftime('%H:%M:%S')}] {msg}\n")
+            self.log_area.see(tk.END)
+        except:
+            self.log(msg)
+
     def get_studio_from_nfo(self, folder):
         """返回 (目标路径或厂商名, 是否已映射)"""
         for f in os.listdir(folder):
@@ -902,7 +912,8 @@ class JavOrganizer:
             return
 
         # 跨盘：复制后删除
-        self.log(f"跨盘移动开始：{name}")
+        dst_drive = os.path.splitdrive(dst)[0] or "目标盘"
+        self.log(f"{name} 移动到 {dst_drive} 中，0%")
 
         # 收集所有文件
         all_files = []
@@ -922,6 +933,7 @@ class JavOrganizer:
             raise
 
         copied = 0
+        last_pct = 0
         os.makedirs(dst, exist_ok=True)
         for src_file, fsize in all_files:
             rel = os.path.relpath(src_file, src)
@@ -952,31 +964,25 @@ class JavOrganizer:
                     self.log(f"  文件被占用：{os.path.basename(src_file)}")
                     continue
                 except OSError as oe:
-                    if oe.winerror in (32, 33):  # ERROR_SHARING_VIOLATION / ERROR_LOCK_VIOLATION
+                    if getattr(oe, "winerror", 0) in (32, 33):
                         self.log(f"  文件被占用：{os.path.basename(src_file)}")
                         continue
                     raise
 
-                # 大文件分块复制
-                if fsize > 10 * 1024 * 1024:
-                    self.log(f"  复制：{os.path.basename(src_file)} ({fsize // 1024 // 1024}MB)")
-                    with open(src_file, "rb") as sf, open(dst_file, "wb") as df:
-                        chunk = 4 * 1024 * 1024
-                        while True:
-                            data = sf.read(chunk)
-                            if not data:
-                                break
-                            df.write(data)
-                            copied += len(data)
-                            pct = int(copied * 100 / total) if total else 100
-                            if pct % 5 == 0:
-                                self.log(f"    进度：{pct}%")
-                    shutil.copystat(src_file, dst_file)
-                else:
-                    shutil.copy2(src_file, dst_file)
-                    copied += fsize
-                    pct = int(copied * 100 / total) if total else 100
-                    self.log(f"  复制：{os.path.basename(src_file)} → {pct}%")
+                # 复制文件
+                with open(src_file, "rb") as sf, open(dst_file, "wb") as df:
+                    chunk = 4 * 1024 * 1024
+                    while True:
+                        data = sf.read(chunk)
+                        if not data:
+                            break
+                        df.write(data)
+                        copied += len(data)
+                        pct = int(copied * 100 / total) if total else 100
+                        if pct > last_pct:
+                            self.update_last_log(f"{name} 移动到 {dst_drive} 中，{pct}%")
+                            last_pct = pct
+                shutil.copystat(src_file, dst_file)
             except PermissionError as e:
                 self.log(f"  无权限复制：{os.path.basename(src_file)} - {e}")
                 continue
@@ -984,13 +990,11 @@ class JavOrganizer:
                 self.log(f"  复制失败：{os.path.basename(src_file)} - {e}")
                 continue
 
-        self.log(f"  删除源文件...")
+        self.update_last_log(f"{name} 移动到 {dst_drive} 中，完成")
         try:
             shutil.rmtree(src)
-            self.log(f"跨盘移动完成：{name}")
         except PermissionError as e:
             self.log(f"  源文件删除失败（权限）：{e}")
-            self.log(f"  文件已复制到目标，请手动删除源：{src}")
         except Exception as e:
             self.log(f"  源文件删除失败：{e}")
 
