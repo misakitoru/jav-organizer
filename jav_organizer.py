@@ -160,11 +160,12 @@ class JavOrganizer:
         # 控制
         ctrl = tk.Frame(self.root)
         ctrl.pack(fill="x", pady=6)
-        self.start_btn = tk.Button(ctrl, text="开始监控", bg="#4CAF50", fg="white", command=self.start_monitor)
+        center_ctrl = tk.Frame(ctrl)
+        center_ctrl.pack(anchor="center")
+        self.start_btn = tk.Button(center_ctrl, text="开始监控", bg="#4CAF50", fg="white", command=self.start_monitor)
         self.start_btn.pack(side="left", padx=6)
-        self.stop_btn = tk.Button(ctrl, text="停止监控", bg="#f44336", fg="white", command=self.stop_monitor, state="disabled")
+        self.stop_btn = tk.Button(center_ctrl, text="停止监控", bg="#f44336", fg="white", command=self.stop_monitor, state="disabled")
         self.stop_btn.pack(side="left", padx=6)
-        tk.Button(ctrl, text="测试连接", command=self.test_javturbo).pack(side="left", padx=6)
 
         opt = tk.Frame(self.root)
         opt.pack(fill="x", padx=10)
