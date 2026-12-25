@@ -1121,7 +1121,7 @@ class JavOrganizer:
 
         tk.Button(win, text="保存", command=save).pack(pady=8)
 
-    def rename_multipart(self, folder):
+    def rename_multipart(self, folder, custom_rules=None):
         """识别分集并重命名为 -cd1 -cd2"""
         if not self.config.get("multipart_enabled", True):
             return
@@ -1132,16 +1132,22 @@ class JavOrganizer:
                 try:
                     if os.path.getsize(full) > 50 * 1024 * 1024:
                         videos.append(f)
-                except:
-                    pass
+                except Exception as e:
+                    self.log(f"读取大小失败 {f}：{type(e).__name__}")
         if len(videos) < 2:
             return
 
-        # 提取番号分组
+        # 自定义规则：文件名包含规则关键词也当成分集
+        rules = custom_rules or []
         groups = {}
         for v in videos:
             m = re.match(r"([A-Za-z0-9]+[-_]?\d+)", v, re.I)
             code = m.group(1).upper() if m else v
+            # 检查自定义规则
+            for rule in rules:
+                if rule and rule in v:
+                    code = code  # 保持番号分组
+                    break
             groups.setdefault(code, []).append(v)
 
         for code, files in groups.items():
@@ -1157,49 +1163,95 @@ class JavOrganizer:
                     try:
                         os.rename(old, new)
                         self.log(f"分集重命名：{f} → {new_name}")
+                    except Exception as e:
+                        self.log(f"重命名失败 {f}：{type(e).__name__}: {e}")
+
+    def process_a0(self):
+        """处理 A0 缓存目录：一次扫描完成清理、分集、移动"""
+        path_a0 = self.path_a0.get()
+        path_a1 = self.path_a.get()
+        if not path_a0 or not os.path.isdir(path_a0) or not path_a1:
+            return
+
+        # 一次扫描
+        all_files = []
+        folders = set()
+        for root, dirs, files in os.walk(path_a0):
+            folders.add(root)
+            for f in files:
+                all_files.append(os.path.join(root, f))
+
+        # 检查 .!qB
+        if any(os.path.basename(f).lower().endswith(".!qb") for f in all_files):
+            return
+
+        # 清理
+        deleted = 0
+        remaining_videos = []
+        for full in all_files:
+            f = os.path.basename(full)
+            fl = f.lower()
+            try:
+                if fl.endswith((".url", ".html", ".txt", ".torrent")):
+                    os.remove(full)
+                    deleted += 1
+                elif fl.endswith((".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp", ".ico")):
+                    os.remove(full)
+                    deleted += 1
+                elif fl.endswith((".mp4", ".mkv", ".avi", ".wmv", ".mov", ".flv")):
+                    size = os.path.getsize(full)
+                    if size <= 50 * 1024 * 1024:
+                        os.remove(full)
+                        deleted += 1
+                    else:
+                        remaining_videos.append(full)
+            except Exception as e:
+                self.log(f"清理失败 {f}：{type(e).__name__}")
+        if deleted:
+            self.log(f"A0 清理完成，删除 {deleted} 项")
+
+        # 分集识别（按文件夹）
+        rules = [r.strip() for r in self.config.get("multipart_rules", "").splitlines() if r.strip()]
+        for folder in folders:
+            self.rename_multipart(folder, rules)
+
+        # 重新收集大视频（可能已重命名）
+        remaining_videos = []
+        for root, dirs, files in os.walk(path_a0):
+            for f in files:
+                if f.lower().endswith((".mp4", ".mkv", ".avi", ".wmv", ".mov", ".flv")):
+                    full = os.path.join(root, f)
+                    try:
+                        if os.path.getsize(full) > 50 * 1024 * 1024:
+                            remaining_videos.append(full)
                     except:
                         pass
 
-    def process_a0(self):
-        """处理 A0 缓存目录：清理、判断 .!qB、移动大视频到 A1"""
-        path_a0 = self.path_a0.get()
-        path_a1 = self.path_a.get()
-        if not path_a0 or not os.path.isdir(path_a0):
-            return
-        if not path_a1:
-            return
-
-        # 扫描 A0
-        self.log("扫描 A0 缓存目录...")
-        all_files = []
-        for root, dirs, files in os.walk(path_a0):
-            for f in files:
-                all_files.append(os.path.join(root, f))
-        self.log(f"扫描完成，共 {len(all_files)} 个文件")
-
-        # 检查是否有 .!qB
-        has_qb = any(f.lower().endswith(".!qb") for f in all_files)
-        if has_qb:
-            self.log("检测到 .!qB，等待下载完成")
-            return
-
-        # 按规则清理
-        deleted = 0
-        for full in all_files:
+        # 移动到 A1
+        moved = 0
+        for full in remaining_videos:
             f = os.path.basename(full)
+            dest = os.path.join(path_a1, f)
             try:
-                if f.lower().endswith((".url", ".html", ".txt", ".torrent")):
-                    os.remove(full)
-                    deleted += 1
-                elif f.lower().endswith((".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp", ".ico")):
-                    os.remove(full)
-                    deleted += 1
-                elif f.lower().endswith((".mp4", ".mkv", ".avi", ".wmv", ".mov", ".flv")):
-                    if os.path.getsize(full) <= 50 * 1024 * 1024:
-                        os.remove(full)
-                        deleted += 1
-            except:
-                pass
+                if os.path.exists(dest):
+                    action = self.ask_conflict(f)
+                    if action == "skip":
+                        self.log(f"跳过（已存在）：{f}")
+                        continue
+                    elif action == "rename":
+                        base, ext = os.path.splitext(dest)
+                        i = 1
+                        while os.path.exists(f"{base}-cd{i}{ext}"):
+                            i += 1
+                        dest = f"{base}-cd{i}{ext}"
+                        self.log(f"重命名为：{os.path.basename(dest)}")
+                self.move_with_progress(full, dest)
+                moved += 1
+            except Exception as e:
+                self.log(f"移动失败 {f}：{type(e).__name__}: {e}")
+        if moved:
+            self.log(f"A0 → A1 移动 {moved} 个视频")
+
         # 清理空文件夹
         for root, dirs, files in os.walk(path_a0, topdown=False):
             for d in dirs:
@@ -1207,43 +1259,8 @@ class JavOrganizer:
                 try:
                     if not os.listdir(full):
                         os.rmdir(full)
-                        deleted += 1
-                except:
-                    pass
-        if deleted:
-            self.log(f"A0 清理完成，删除 {deleted} 项")
-
-        # 分集识别重命名
-        for root, dirs, files in os.walk(path_a0):
-            self.rename_multipart(root)
-
-        # 移动 >50MB 视频到 A1
-        moved = 0
-        for root, dirs, files in os.walk(path_a0):
-            for f in files:
-                if f.lower().endswith((".mp4", ".mkv", ".avi", ".wmv", ".mov", ".flv")):
-                    full = os.path.join(root, f)
-                    try:
-                        size = os.path.getsize(full)
-                        if size > 50 * 1024 * 1024:
-                            dest = os.path.join(path_a1, f)
-                            if not os.path.exists(dest):
-                                self.move_with_progress(full, dest)
-                                moved += 1
-                    except:
-                        pass
-        if moved:
-            self.log(f"A0 → A1 移动 {moved} 个视频")
-
-        # 移动后再清理空文件夹
-        for root, dirs, files in os.walk(path_a0, topdown=False):
-            for d in dirs:
-                full = os.path.join(root, d)
-                try:
-                    if not os.listdir(full):
-                        os.rmdir(full)
-                except:
-                    pass
+                except Exception as e:
+                    self.log(f"删除空文件夹失败：{type(e).__name__}")
 
     def monitor_loop(self):
         path_a0 = self.path_a0.get()
@@ -1275,8 +1292,9 @@ class JavOrganizer:
                 classified = self.classify_from_b()
                 self.processed_count += classified
 
-                # 心跳
-                if time.time() - self.last_heartbeat > 600:
+                # 心跳（首次 60 秒，之后 10 分钟）
+                heartbeat_interval = 60 if self.processed_count == 0 and time.time() - self.last_heartbeat < 120 else 600
+                if time.time() - self.last_heartbeat > heartbeat_interval:
                     a1_status = "有视频" if path_a1 and self.has_video_in_a(path_a1) else "空闲"
                     b_count = len([n for n in os.listdir(self.path_b.get()) if os.path.isdir(os.path.join(self.path_b.get(), n))]) if os.path.isdir(self.path_b.get()) else 0
                     empty_c = self.cleanup_empty_c()
