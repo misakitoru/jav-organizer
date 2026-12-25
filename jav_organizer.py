@@ -1169,20 +1169,49 @@ class JavOrganizer:
         if not path_a1:
             return
 
-        # 检查是否有 .!qB
-        has_qb = False
+        # 扫描 A0
+        self.log("扫描 A0 缓存目录...")
+        all_files = []
         for root, dirs, files in os.walk(path_a0):
             for f in files:
-                if f.lower().endswith(".!qb"):
-                    has_qb = True
-                    break
-            if has_qb:
-                break
-        if has_qb:
-            return  # 有未完成文件，等待
+                all_files.append(os.path.join(root, f))
+        self.log(f"扫描完成，共 {len(all_files)} 个文件")
 
-        # 清理
-        self.cleanup_folder_a(path_a0)
+        # 检查是否有 .!qB
+        has_qb = any(f.lower().endswith(".!qb") for f in all_files)
+        if has_qb:
+            self.log("检测到 .!qB，等待下载完成")
+            return
+
+        # 按规则清理
+        deleted = 0
+        for full in all_files:
+            f = os.path.basename(full)
+            try:
+                if f.lower().endswith((".url", ".html", ".txt", ".torrent")):
+                    os.remove(full)
+                    deleted += 1
+                elif f.lower().endswith((".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp", ".ico")):
+                    os.remove(full)
+                    deleted += 1
+                elif f.lower().endswith((".mp4", ".mkv", ".avi", ".wmv", ".mov", ".flv")):
+                    if os.path.getsize(full) <= 50 * 1024 * 1024:
+                        os.remove(full)
+                        deleted += 1
+            except:
+                pass
+        # 清理空文件夹
+        for root, dirs, files in os.walk(path_a0, topdown=False):
+            for d in dirs:
+                full = os.path.join(root, d)
+                try:
+                    if not os.listdir(full):
+                        os.rmdir(full)
+                        deleted += 1
+                except:
+                    pass
+        if deleted:
+            self.log(f"A0 清理完成，删除 {deleted} 项")
 
         # 分集识别重命名
         for root, dirs, files in os.walk(path_a0):
