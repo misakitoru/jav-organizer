@@ -112,7 +112,6 @@ class JavOrganizer:
         tk.Entry(search_frame, textvariable=self.search_var, width=28).pack(side="left", padx=4)
         tk.Button(search_frame, text="清除", command=lambda: self.search_var.set("")).pack(side="left", padx=2)
         tk.Button(search_frame, text="查重", command=self.check_duplicates).pack(side="left", padx=4)
-        tk.Button(search_frame, text="分集识别", command=self.open_multipart_settings).pack(side="left", padx=2)
         tk.Button(search_frame, text="导入子目录", command=self.import_subdirs).pack(side="left", padx=2)
         tk.Button(search_frame, text="导出映射", command=self.export_map).pack(side="left", padx=2)
         tk.Button(search_frame, text="导入映射", command=self.import_map).pack(side="left", padx=2)
@@ -158,6 +157,7 @@ class JavOrganizer:
             ("添加映射", self.add_map),
             ("编辑选中", self.edit_map),
             ("删除选中", self.delete_map),
+            ("分集识别", self.open_multipart_settings),
         ]:
             tk.Button(center_frame, text=text, command=cmd).pack(side="left", padx=3)
 
