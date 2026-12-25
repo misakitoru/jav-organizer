@@ -777,7 +777,10 @@ class JavOrganizer:
             for f in files:
                 full = os.path.join(root, f)
                 try:
-                    if f.lower().endswith((".url", ".html", ".txt")):
+                    if f.lower().endswith((".url", ".html", ".txt", ".torrent")):
+                        os.remove(full)
+                        deleted += 1
+                    elif f.lower().endswith((".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp", ".ico")):
                         os.remove(full)
                         deleted += 1
                     elif f.lower().endswith((".mp4", ".mkv", ".avi", ".wmv", ".mov", ".flv")):
@@ -797,7 +800,7 @@ class JavOrganizer:
                 except:
                     pass
         if deleted:
-            self.log(f"A 清理完成，删除 {deleted} 项")
+            self.log(f"A0 清理完成，删除 {deleted} 项")
 
     def has_video_in_a(self, path):
         if not os.path.isdir(path):
