@@ -745,6 +745,18 @@ class JavOrganizer:
                                     if tag_norm == part_norm:
                                         self.log(f"标签匹配: {part} → {path}")
                                         return path, True
+                        # 未命中精确匹配时，尝试包含匹配（标签是 studio 的子串）
+                        best = None  # (tag_len, path, tag)
+                        for key, path in self.studio_map.items():
+                            tags = re.findall(r"<([^>]+)>", key)
+                            for tag in tags:
+                                tag_norm = unicodedata.normalize("NFKC", tag).lower()
+                                if len(tag_norm) >= 2 and tag_norm in part_norm:
+                                    if best is None or len(tag_norm) > best[0]:
+                                        best = (len(tag_norm), path, tag)
+                        if best:
+                            self.log(f"包含匹配: {part} 含 [{best[2]}] → {best[1]}")
+                            return best[1], True
                         # 未命中映射：取第一段，替换非法字符
                         safe = re.sub(r'[<>:"/\\|?*]', "_", parts[0].strip()) if parts else "未知"
                         self.log(f"未匹配，使用: {safe}")
