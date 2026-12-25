@@ -70,25 +70,30 @@ class JavOrganizer:
         path_frame.pack(fill="x", padx=10, pady=4)
         path_frame.columnconfigure(1, weight=1)
 
-        tk.Label(path_frame, text="A 下载目录：").grid(row=0, column=0, sticky="e")
+        tk.Label(path_frame, text="A0 缓存目录：").grid(row=0, column=0, sticky="e")
+        self.path_a0 = tk.StringVar(value=self.config.get("path_a0", ""))
+        tk.Entry(path_frame, textvariable=self.path_a0).grid(row=0, column=1, padx=4, sticky="ew")
+        tk.Button(path_frame, text="浏览", command=lambda: self.select_path(self.path_a0)).grid(row=0, column=2)
+
+        tk.Label(path_frame, text="A1 下载目录：").grid(row=1, column=0, sticky="e", pady=3)
         self.path_a = tk.StringVar(value=self.config.get("path_a", ""))
-        tk.Entry(path_frame, textvariable=self.path_a).grid(row=0, column=1, padx=4, sticky="ew")
-        tk.Button(path_frame, text="浏览", command=lambda: self.select_path(self.path_a)).grid(row=0, column=2)
+        tk.Entry(path_frame, textvariable=self.path_a).grid(row=1, column=1, padx=4, sticky="ew")
+        tk.Button(path_frame, text="浏览", command=lambda: self.select_path(self.path_a)).grid(row=1, column=2)
 
-        tk.Label(path_frame, text="B 刮削输出：").grid(row=1, column=0, sticky="e", pady=3)
+        tk.Label(path_frame, text="B 刮削输出：").grid(row=2, column=0, sticky="e")
         self.path_b = tk.StringVar(value=self.config.get("path_b", ""))
-        tk.Entry(path_frame, textvariable=self.path_b).grid(row=1, column=1, padx=4, sticky="ew")
-        tk.Button(path_frame, text="浏览", command=lambda: self.select_path(self.path_b)).grid(row=1, column=2)
+        tk.Entry(path_frame, textvariable=self.path_b).grid(row=2, column=1, padx=4, sticky="ew")
+        tk.Button(path_frame, text="浏览", command=lambda: self.select_path(self.path_b)).grid(row=2, column=2)
 
-        tk.Label(path_frame, text="C 最终分类：").grid(row=2, column=0, sticky="e")
+        tk.Label(path_frame, text="C 最终分类：").grid(row=3, column=0, sticky="e", pady=3)
         self.path_c = tk.StringVar(value=self.config.get("path_c", ""))
-        tk.Entry(path_frame, textvariable=self.path_c).grid(row=2, column=1, padx=4, sticky="ew")
-        tk.Button(path_frame, text="浏览", command=lambda: self.select_path(self.path_c)).grid(row=2, column=2)
+        tk.Entry(path_frame, textvariable=self.path_c).grid(row=3, column=1, padx=4, sticky="ew")
+        tk.Button(path_frame, text="浏览", command=lambda: self.select_path(self.path_c)).grid(row=3, column=2)
 
-        tk.Label(path_frame, text="JavTurbo.exe：").grid(row=3, column=0, sticky="e", pady=3)
+        tk.Label(path_frame, text="JavTurbo.exe：").grid(row=4, column=0, sticky="e")
         self.javturbo_path = tk.StringVar(value=self.config.get("javturbo_path", ""))
-        tk.Entry(path_frame, textvariable=self.javturbo_path).grid(row=3, column=1, padx=4, sticky="ew")
-        tk.Button(path_frame, text="浏览", command=self.select_javturbo).grid(row=3, column=2)
+        tk.Entry(path_frame, textvariable=self.javturbo_path).grid(row=4, column=1, padx=4, sticky="ew")
+        tk.Button(path_frame, text="浏览", command=self.select_javturbo).grid(row=4, column=2)
 
         # 主分割区域（列表可上下拉伸）
         paned = tk.PanedWindow(self.root, orient=tk.VERTICAL, sashwidth=6, sashrelief=tk.RAISED)
@@ -323,7 +328,7 @@ class JavOrganizer:
                 with open(CONFIG_FILE, "r", encoding="utf-8") as f:
                     self.config = json.load(f)
                 # 规范化已有路径
-                for k in ("path_a", "path_b", "path_c", "javturbo_path"):
+                for k in ("path_a0", "path_a", "path_b", "path_c", "javturbo_path"):
                     if self.config.get(k):
                         self.config[k] = os.path.normpath(self.config[k])
             except Exception as e:
@@ -339,6 +344,7 @@ class JavOrganizer:
 
     def save_config(self):
         self.config.update({
+            "path_a0": self.path_a0.get(),
             "path_a": self.path_a.get(),
             "path_b": self.path_b.get(),
             "path_c": self.path_c.get(),
@@ -1096,11 +1102,14 @@ class JavOrganizer:
         messagebox.showinfo("完成", f"重新分类完成\n移动：{moved}\n跳过：{skipped}")
 
     def start_monitor(self):
-        if not all([self.path_a.get(), self.path_b.get(), self.path_c.get()]):
-            messagebox.showwarning("提示", "请先配置 A、B、C 路径")
+        if not all([self.path_a0.get(), self.path_a.get(), self.path_b.get(), self.path_c.get()]):
+            messagebox.showwarning("提示", "请先配置 A0、A1、B、C 路径")
+            return
+        if not os.path.isdir(self.path_a0.get()):
+            self.log("错误：A0 路径无效")
             return
         if not os.path.isdir(self.path_a.get()):
-            self.log("错误：A 路径无效，监控暂停")
+            self.log("错误：A1 路径无效")
             return
         self.is_running = True
         self.start_btn.config(state="disabled")
@@ -1134,38 +1143,84 @@ class JavOrganizer:
                     pass
         return deleted
 
+    def process_a0(self):
+        """处理 A0 缓存目录：清理、判断 .!qB、移动大视频到 A1"""
+        path_a0 = self.path_a0.get()
+        path_a1 = self.path_a.get()
+        if not path_a0 or not os.path.isdir(path_a0):
+            return
+        if not path_a1:
+            return
+
+        # 检查是否有 .!qB
+        has_qb = False
+        for root, dirs, files in os.walk(path_a0):
+            for f in files:
+                if f.lower().endswith(".!qb"):
+                    has_qb = True
+                    break
+            if has_qb:
+                break
+        if has_qb:
+            return  # 有未完成文件，等待
+
+        # 清理
+        self.cleanup_folder_a(path_a0)
+
+        # 移动 >50MB 视频到 A1
+        moved = 0
+        for root, dirs, files in os.walk(path_a0):
+            for f in files:
+                if f.lower().endswith((".mp4", ".mkv", ".avi", ".wmv", ".mov", ".flv")):
+                    full = os.path.join(root, f)
+                    try:
+                        size = os.path.getsize(full)
+                        if size > 50 * 1024 * 1024:
+                            dest = os.path.join(path_a1, f)
+                            if not os.path.exists(dest):
+                                self.move_with_progress(full, dest)
+                                moved += 1
+                    except:
+                        pass
+        if moved:
+            self.log(f"A0 → A1 移动 {moved} 个视频")
+
     def monitor_loop(self):
-        path_a = self.path_a.get()
+        path_a0 = self.path_a0.get()
+        path_a1 = self.path_a.get()
         while self.is_running:
             try:
-                if not os.path.isdir(path_a):
-                    self.log("错误：A 路径失效，监控暂停")
-                    self.root.after(0, self.stop_monitor)
-                    break
-                self.cleanup_folder_a(path_a)
-                if self.has_video_in_a(path_a):
-                    self.log("检测到新视频，开始处理...")
-                    if self.trigger_javturbo():
-                        self.log("等待刮削完成（A 文件夹清空）...")
-                        for i in range(40):
-                            if not self.has_video_in_a(path_a):
-                                self.log("A 文件夹已清空")
-                                break
-                            if i % 5 == 0:
-                                self.log(f"仍在等待刮削... ({i*3}秒)")
-                            time.sleep(3)
-                        else:
-                            self.log("等待超时，A 文件夹仍有视频")
-                        self.close_javturbo()
-                        self.log("本轮刮削完成")
+                # 处理 A0
+                if path_a0 and os.path.isdir(path_a0):
+                    self.process_a0()
+
+                # A1 触发 JavTurbo
+                if path_a1 and os.path.isdir(path_a1):
+                    if self.has_video_in_a(path_a1):
+                        self.log("A1 检测到视频，开始处理...")
+                        if self.trigger_javturbo():
+                            self.log("等待刮削完成...")
+                            for i in range(40):
+                                if not self.has_video_in_a(path_a1):
+                                    self.log("A1 已清空")
+                                    break
+                                if i % 5 == 0:
+                                    self.log(f"仍在等待刮削... ({i*3}秒)")
+                                time.sleep(3)
+                            else:
+                                self.log("等待超时，A1 仍有视频")
+                            self.close_javturbo()
+                            self.log("本轮刮削完成")
+
                 classified = self.classify_from_b()
                 self.processed_count += classified
-                # 心跳 + 清理 C 空文件夹
+
+                # 心跳
                 if time.time() - self.last_heartbeat > 600:
-                    a_status = "有视频" if self.has_video_in_a(path_a) else "空闲"
+                    a1_status = "有视频" if path_a1 and self.has_video_in_a(path_a1) else "空闲"
                     b_count = len([n for n in os.listdir(self.path_b.get()) if os.path.isdir(os.path.join(self.path_b.get(), n))]) if os.path.isdir(self.path_b.get()) else 0
                     empty_c = self.cleanup_empty_c()
-                    self.log(f"心跳：监控正常，A {a_status} / B 待分类 {b_count} 个 / 本轮已处理 {self.processed_count} / C 清理空文件夹 {empty_c}")
+                    self.log(f"心跳：监控正常，A1 {a1_status} / B 待分类 {b_count} 个 / 本轮已处理 {self.processed_count} / C 清理空文件夹 {empty_c}")
                     self.last_heartbeat = time.time()
                 time.sleep(5)
             except Exception as e:
