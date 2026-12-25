@@ -112,6 +112,7 @@ class JavOrganizer:
         tk.Entry(search_frame, textvariable=self.search_var, width=28).pack(side="left", padx=4)
         tk.Button(search_frame, text="清除", command=lambda: self.search_var.set("")).pack(side="left", padx=2)
         tk.Button(search_frame, text="查重", command=self.check_duplicates).pack(side="left", padx=4)
+        tk.Button(search_frame, text="分集识别", command=self.open_multipart_settings).pack(side="left", padx=2)
         tk.Button(search_frame, text="导入子目录", command=self.import_subdirs).pack(side="left", padx=2)
         tk.Button(search_frame, text="导出映射", command=self.export_map).pack(side="left", padx=2)
         tk.Button(search_frame, text="导入映射", command=self.import_map).pack(side="left", padx=2)
@@ -1143,6 +1144,70 @@ class JavOrganizer:
                     pass
         return deleted
 
+    def open_multipart_settings(self):
+        """分集识别设置窗口"""
+        win = tk.Toplevel(self.root)
+        win.title("分集识别设置")
+        win.geometry("420x300")
+        win.transient(self.root)
+        self.center_window(win)
+
+        enabled = tk.BooleanVar(value=self.config.get("multipart_enabled", True))
+        tk.Checkbutton(win, text="启用分集识别", variable=enabled).pack(anchor="w", padx=10, pady=8)
+
+        tk.Label(win, text="自定义规则（每行一个，匹配后重命名为 -cd1 -cd2）：").pack(anchor="w", padx=10)
+        rules_text = scrolledtext.ScrolledText(win, height=8, width=48)
+        rules_text.pack(padx=10, pady=4)
+        rules_text.insert("1.0", self.config.get("multipart_rules", "_4K_\n_FHD_\n"))
+
+        def save():
+            self.config["multipart_enabled"] = enabled.get()
+            self.config["multipart_rules"] = rules_text.get("1.0", "end").strip()
+            self.save_config()
+            self.log("分集识别设置已保存")
+            win.destroy()
+
+        tk.Button(win, text="保存", command=save).pack(pady=8)
+
+    def rename_multipart(self, folder):
+        """识别分集并重命名为 -cd1 -cd2"""
+        if not self.config.get("multipart_enabled", True):
+            return
+        videos = []
+        for f in os.listdir(folder):
+            if f.lower().endswith((".mp4", ".mkv", ".avi", ".wmv", ".mov", ".flv")):
+                full = os.path.join(folder, f)
+                try:
+                    if os.path.getsize(full) > 50 * 1024 * 1024:
+                        videos.append(f)
+                except:
+                    pass
+        if len(videos) < 2:
+            return
+
+        # 提取番号分组
+        groups = {}
+        for v in videos:
+            m = re.match(r"([A-Za-z0-9]+[-_]?\d+)", v, re.I)
+            code = m.group(1).upper() if m else v
+            groups.setdefault(code, []).append(v)
+
+        for code, files in groups.items():
+            if len(files) < 2:
+                continue
+            files.sort()
+            for i, f in enumerate(files, 1):
+                old = os.path.join(folder, f)
+                ext = os.path.splitext(f)[1]
+                new_name = f"{code}-cd{i}{ext}"
+                new = os.path.join(folder, new_name)
+                if old != new and not os.path.exists(new):
+                    try:
+                        os.rename(old, new)
+                        self.log(f"分集重命名：{f} → {new_name}")
+                    except:
+                        pass
+
     def process_a0(self):
         """处理 A0 缓存目录：清理、判断 .!qB、移动大视频到 A1"""
         path_a0 = self.path_a0.get()
@@ -1166,6 +1231,10 @@ class JavOrganizer:
 
         # 清理
         self.cleanup_folder_a(path_a0)
+
+        # 分集识别重命名
+        for root, dirs, files in os.walk(path_a0):
+            self.rename_multipart(root)
 
         # 移动 >50MB 视频到 A1
         moved = 0
