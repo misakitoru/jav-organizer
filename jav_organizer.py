@@ -1183,6 +1183,8 @@ class JavOrganizer:
 
         # 检查 .!qB
         if any(os.path.basename(f).lower().endswith(".!qb") for f in all_files):
+            # 有未完成文件时，仍清理已空的文件夹
+            self._clean_empty_dirs(path_a0)
             return
 
         # 清理
@@ -1253,14 +1255,19 @@ class JavOrganizer:
             self.log(f"A0 → A1 移动 {moved} 个视频")
 
         # 清理空文件夹
-        for root, dirs, files in os.walk(path_a0, topdown=False):
+        self._clean_empty_dirs(path_a0)
+
+    def _clean_empty_dirs(self, path):
+        """递归删除空文件夹"""
+        for root, dirs, files in os.walk(path, topdown=False):
             for d in dirs:
                 full = os.path.join(root, d)
                 try:
                     if not os.listdir(full):
                         os.rmdir(full)
+                        self.log(f"删除空文件夹：{d}")
                 except Exception as e:
-                    self.log(f"删除空文件夹失败：{type(e).__name__}")
+                    self.log(f"删除空文件夹失败 {d}：{type(e).__name__}")
 
     def monitor_loop(self):
         path_a0 = self.path_a0.get()
