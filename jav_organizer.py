@@ -1235,6 +1235,16 @@ class JavOrganizer:
         if moved:
             self.log(f"A0 → A1 移动 {moved} 个视频")
 
+        # 移动后再清理空文件夹
+        for root, dirs, files in os.walk(path_a0, topdown=False):
+            for d in dirs:
+                full = os.path.join(root, d)
+                try:
+                    if not os.listdir(full):
+                        os.rmdir(full)
+                except:
+                    pass
+
     def monitor_loop(self):
         path_a0 = self.path_a0.get()
         path_a1 = self.path_a.get()
