@@ -311,7 +311,7 @@ class JavOrganizer:
             lbl.config(text=f"{sec} 秒后自动开始监控")
             if sec <= 0:
                 win.destroy()
-                if self.path_a.get() and self.path_b.get() and self.path_c.get():
+                if self.path_a0.get() and self.path_a.get() and self.path_b.get() and self.path_c.get():
                     self.start_monitor()
                 else:
                     self.log("路径未配置完整，已取消自动监控")
@@ -1258,12 +1258,22 @@ class JavOrganizer:
         self._clean_empty_dirs(path_a0)
 
     def _clean_empty_dirs(self, path):
-        """递归删除空文件夹"""
+        """递归删除空文件夹（忽略系统隐藏文件）"""
+        ignore = {"thumbs.db", "desktop.ini", ".ds_store"}
         for root, dirs, files in os.walk(path, topdown=False):
             for d in dirs:
                 full = os.path.join(root, d)
                 try:
-                    if not os.listdir(full):
+                    items = os.listdir(full)
+                    # 过滤系统文件
+                    real = [i for i in items if i.lower() not in ignore and not i.startswith(".")]
+                    if not real:
+                        # 先删系统文件
+                        for i in items:
+                            try:
+                                os.remove(os.path.join(full, i))
+                            except:
+                                pass
                         os.rmdir(full)
                         self.log(f"删除空文件夹：{d}")
                 except Exception as e:
